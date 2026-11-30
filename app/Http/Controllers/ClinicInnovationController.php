@@ -14,8 +14,8 @@ use App\Services\AuditLogService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\DB;
 
 class ClinicInnovationController extends Controller
 {
@@ -146,7 +146,7 @@ class ClinicInnovationController extends Controller
             'patient_type' => 'required|in:student,faculty,staff',
             'patient_id' => 'required|integer',
             'email' => 'required|email|max:255',
-            'qr_image' => 'required|string',
+            'qr_image' => 'required|string|max:2000000',
         ]);
 
         $type = $validated['patient_type'];
@@ -217,9 +217,15 @@ class ClinicInnovationController extends Controller
                     ->attachData($pngBinary, $filename, ['mime' => 'image/png']);
             });
         } catch (\Throwable $e) {
+            Log::warning('QR email delivery failed.', [
+                'patient_type' => $type,
+                'patient_id' => $patient->id,
+                'exception' => $e::class,
+            ]);
+
             return response()->json([
-                'message' => 'Failed to send email: ' . $e->getMessage(),
-            ], 500);
+                'message' => 'Unable to send the QR code email right now. Please try again later.',
+            ], 503);
         }
 
         AuditLogService::record(

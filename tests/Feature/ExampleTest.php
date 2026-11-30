@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\PasswordResetOtp;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,7 @@ class ExampleTest extends TestCase
         ]);
 
         $response->assertStatus(200);
+        Mail::assertSent(PasswordResetOtp::class, fn (PasswordResetOtp $mail) => $mail->hasTo('nurse@tcc.edu.ph'));
 
         // Check password_reset_tokens table has entry
         $resetRecord = DB::table('password_reset_tokens')->where('email', 'nurse@tcc.edu.ph')->first();
@@ -81,13 +83,13 @@ class ExampleTest extends TestCase
         $this->assertArrayHasKey('token', $loginResponse->json());
     }
 
-    public function test_send_otp_fails_for_nonexistent_email(): void
+    public function test_send_otp_does_not_disclose_whether_an_account_exists(): void
     {
         $response = $this->postJson('/api/forgot-password/send-otp', [
             'email' => 'unknown@tcc.edu.ph',
         ]);
 
-        $response->assertStatus(404);
+        $response->assertOk()
+            ->assertJsonPath('message', 'If an account exists for this address, a verification code will be sent shortly.');
     }
 }
-

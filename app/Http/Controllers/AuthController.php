@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\PasswordResetOtp;
 use App\Models\User;
+use App\Services\AuditLogService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -32,7 +33,7 @@ class AuthController extends Controller
             ], 422);
         }
 
-        $throttleKey = 'login_attempt:' . Str::transliterate($loginInput . '|' . $request->ip());
+        $throttleKey = 'login_attempt:'.Str::transliterate($loginInput.'|'.$request->ip());
 
         // Check if user has exceeded 5 failed attempts
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
@@ -79,7 +80,7 @@ class AuthController extends Controller
         // On successful credentials, clear the rate limiter
         RateLimiter::clear($throttleKey);
 
-        \App\Services\AuditLogService::record(
+        AuditLogService::record(
             'auth.login',
             "User {$user->email} logged in",
             'user',
@@ -105,7 +106,7 @@ class AuthController extends Controller
         try {
             $user = $request->user();
             if ($user) {
-                \App\Services\AuditLogService::record(
+                AuditLogService::record(
                     'auth.logout',
                     "User {$user->email} logged out",
                     'user',
@@ -248,8 +249,8 @@ class AuthController extends Controller
 
         if (! $user) {
             return response()->json([
-                'message' => 'No account was found with that email address.',
-            ], 404);
+                'message' => 'If an account exists for this address, a verification code will be sent shortly.',
+            ]);
         }
 
         // Throttle check: allow resend after 10s cooldown
@@ -278,98 +279,18 @@ class AuthController extends Controller
             ]
         );
 
-        $fromAddress = config('mail.from.address');
-        if (! $fromAddress || $fromAddress === 'null' || $fromAddress === 'hello@example.com') {
-            $fromAddress = env('MAIL_FROM_ADDRESS') ?: config('mail.mailers.smtp.username') ?: env('MAIL_USERNAME');
-        }
-        $fromName = config('mail.from.name') ?: env('MAIL_FROM_NAME') ?: 'TCC CLINIC';
-
-        if (! app()->environment('testing')) {
-            config(['mail.mailers.smtp.timeout' => (int) (env('MAIL_TIMEOUT') ?: 4)]);
-        }
-
-        $tccLogoUrl = 'https://raw.githubusercontent.com/angel-stacee/TCCCMS/main/public/tcc-logo.png';
-
-        $htmlBody = '
-        <div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 28px 24px; border: 1px solid #e8dfd4; border-radius: 16px; background-color: #ffffff; box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-            <div style="text-align: center; margin-bottom: 24px;">
-                <img src="'.$tccLogoUrl.'" alt="Tagoloan Community College" width="80" height="80" style="display: block; margin: 0 auto 12px auto; width: 80px; height: 80px; border-radius: 50%; border: 3px solid #d4a017; box-shadow: 0 4px 10px rgba(112,9,31,0.18); object-fit: cover;" />
-                <h2 style="color: #70091f; margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.3px;">Tagoloan Community College</h2>
-                <p style="color: #665b50; font-size: 14px; margin: 4px 0 0 0; font-weight: 600;">Clinic Management System</p>
-                <div style="display: inline-block; margin-top: 10px; padding: 4px 12px; background-color: #fdf6ec; border: 1px solid #f3d19c; border-radius: 999px; color: #92400e; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px;">
-                    Password Reset Verification Code
-                </div>
-            </div>
-            <div style="padding: 24px; background-color: #faf7f2; border-radius: 12px; border: 1px solid #ebd9c8; text-align: center;">
-                <p style="font-size: 15px; color: #2d241e; margin-top: 0; font-weight: 500;">Hello <strong style="color: #70091f;">'.htmlspecialchars($user->name).'</strong>,</p>
-                <p style="font-size: 14px; color: #5a4f44; line-height: 1.5; margin: 0 0 16px 0;">Use the 6-digit OTP verification code below to reset your clinic account password:</p>
-                <div style="margin: 16px auto; font-size: 36px; font-weight: 800; letter-spacing: 10px; color: #70091f; background: #ffffff; padding: 14px 28px; display: inline-block; border-radius: 12px; border: 2px dashed #70091f; box-shadow: 0 2px 8px rgba(112,9,31,0.08);">
-                    '.$otp.'
-                </div>
-                <p style="font-size: 13px; color: #7d7065; margin: 16px 0 0 0;">This code is valid for <strong>15 minutes</strong>.</p>
-            </div>
-            <p style="font-size: 12px; color: #9e9389; margin-top: 24px; text-align: center; line-height: 1.5;">
-                If you did not request this password reset, please ignore this email or contact the TCC Clinic Administrator immediately.<br />
-                &copy; '.date('Y').' Tagoloan Community College Health Services Clinic
-            </p>
-        </div>';
-
         try {
-            $brevoKey = env('BREVO_API_KEY');
-            $resendKey = env('RESEND_API_KEY');
-
-            if ($brevoKey) {
-                // Send via Brevo REST API over HTTPS (Port 443) - works seamlessly on Render!
-                $apiRes = Http::withHeaders([
-                    'api-key' => $brevoKey,
-                    'accept' => 'application/json',
-                    'content-type' => 'application/json',
-                ])->timeout(12)->post('https://api.brevo.com/v3/smtp/email', [
-                    'sender' => [
-                        'name' => $fromName,
-                        'email' => $fromAddress,
-                    ],
-                    'to' => [
-                        [
-                            'email' => $user->email,
-                            'name' => $user->name,
-                        ],
-                    ],
-                    'subject' => 'Your TCC Clinic OTP Code',
-                    'htmlContent' => $htmlBody,
-                ]);
-
-                if (! $apiRes->successful()) {
-                    throw new \Exception('Brevo API error ('.$apiRes->status().'): '.$apiRes->body());
-                }
-            } elseif ($resendKey) {
-                // Send via Resend REST API over HTTPS (Port 443)
-                $apiRes = Http::withHeaders([
-                    'Authorization' => 'Bearer '.$resendKey,
-                    'content-type' => 'application/json',
-                ])->timeout(12)->post('https://api.resend.com/emails', [
-                    'from' => "{$fromName} <{$fromAddress}>",
-                    'to' => [$user->email],
-                    'subject' => 'Your TCC Clinic OTP Code',
-                    'html' => $htmlBody,
-                ]);
-
-                if (! $apiRes->successful()) {
-                    Log::warning('Resend API error ('.$apiRes->status().'): '.$apiRes->body());
-                }
-            } else {
-                Mail::html($htmlBody, function ($message) use ($user, $fromAddress, $fromName) {
-                    $message->from($fromAddress, $fromName)
-                        ->to($user->email, $user->name)
-                        ->subject('Your TCC Clinic OTP Code');
-                });
-            }
+            Mail::to($user->email, $user->name)->send(new PasswordResetOtp($user->name, $otp));
 
             return response()->json([
-                'message' => "A 6-digit OTP verification code has been sent to {$user->email}. Please check your inbox (and Spam folder).",
+                'message' => 'If an account exists for this address, a verification code will be sent shortly.',
             ]);
         } catch (\Throwable $e) {
-            Log::error("Mail delivery failed for {$user->email}: ".$e->getMessage());
+            DB::table('password_reset_tokens')->where('email', $email)->delete();
+            Log::warning('Password reset email delivery failed.', [
+                'user_id' => $user->id,
+                'exception' => $e::class,
+            ]);
 
             return response()->json([
                 'message' => 'Unable to send verification email right now. Please contact the clinic administrator or try again later.',
@@ -400,17 +321,10 @@ class AuthController extends Controller
         $email = $cleanEmail;
         $otp = $request->input('otp');
 
-        $user = User::where('email', $email)->first();
-
-        if (! $user) {
-            return response()->json([
-                'message' => 'No account was found with that email address.',
-            ], 404);
-        }
-
-        $otpThrottleKey = 'otp_verify:' . Str::transliterate($email . '|' . $request->ip());
+        $otpThrottleKey = 'otp_verify:'.Str::transliterate($email.'|'.$request->ip());
         if (RateLimiter::tooManyAttempts($otpThrottleKey, 5)) {
             $seconds = RateLimiter::availableIn($otpThrottleKey);
+
             return response()->json([
                 'message' => "Too many invalid OTP attempts. Please try again in {$seconds} seconds or request a new code.",
             ], 429);
@@ -427,6 +341,7 @@ class AuthController extends Controller
 
         if (! $isValidOtp) {
             RateLimiter::hit($otpThrottleKey, 900);
+
             return response()->json([
                 'message' => 'Invalid or expired OTP code. Please enter the 6-digit verification code sent to your email.',
             ], 400);
@@ -459,15 +374,10 @@ class AuthController extends Controller
 
         $user = User::where('email', $email)->first();
 
-        if (! $user) {
-            return response()->json([
-                'message' => 'Account not found.',
-            ], 404);
-        }
-
-        $otpThrottleKey = 'otp_verify:' . Str::transliterate($email . '|' . $request->ip());
+        $otpThrottleKey = 'otp_verify:'.Str::transliterate($email.'|'.$request->ip());
         if (RateLimiter::tooManyAttempts($otpThrottleKey, 5)) {
             $seconds = RateLimiter::availableIn($otpThrottleKey);
+
             return response()->json([
                 'message' => "Too many invalid OTP attempts. Please try again in {$seconds} seconds or request a new code.",
             ], 429);
@@ -482,8 +392,9 @@ class AuthController extends Controller
             }
         }
 
-        if (! $isValidOtp) {
+        if (! $user || ! $isValidOtp) {
             RateLimiter::hit($otpThrottleKey, 900);
+
             return response()->json([
                 'message' => 'Invalid or expired OTP code. Please enter the 6-digit verification code sent to your email.',
             ], 400);

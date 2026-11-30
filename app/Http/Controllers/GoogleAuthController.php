@@ -86,17 +86,14 @@ class GoogleAuthController extends Controller
         $emailVerified = filter_var($identity['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $issuer = (string) ($identity['iss'] ?? '');
         $validIssuer = in_array($issuer, ['accounts.google.com', 'https://accounts.google.com'], true);
+        $expiresAt = is_numeric($identity['exp'] ?? null) ? (int) $identity['exp'] : 0;
 
-        if (! $identityResponse->successful() || ! $emailVerified || ! $validIssuer || ! hash_equals($clientId, (string) ($identity['aud'] ?? ''))) {
+        if (! $identityResponse->successful() || ! $emailVerified || ! $validIssuer || ! $expiresAt || $expiresAt <= time() || ! hash_equals($clientId, (string) ($identity['aud'] ?? ''))) {
             return $this->redirectToFrontendError('Google could not verify this account.');
         }
 
-        $allowedEmails = array_map(static fn (string $value) => Str::lower($value), config('services.google.allowed_emails', []));
-        if (! in_array($email, $allowedEmails, true)) {
-            return $this->redirectToFrontendError('This Google account is not authorized for TCC Clinic.');
-        }
-
-        // Never create users or derive a role from Google. Access is tied to an existing local account.
+        // Never create users or derive a role from Google. Access is tied solely
+        // to an existing account provisioned by a clinic administrator.
         $user = User::query()->where('email', $email)->first();
         if (! $user) {
             return $this->redirectToFrontendError('This Google account is not authorized for TCC Clinic.');

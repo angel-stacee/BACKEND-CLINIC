@@ -136,6 +136,7 @@ class SecurityAndRbacTest extends TestCase
                 'email_verified' => 'true',
                 'aud' => 'google-client-id',
                 'iss' => 'https://accounts.google.com',
+                'exp' => (string) (time() + 3600),
             ]),
         ]);
 
@@ -150,10 +151,10 @@ class SecurityAndRbacTest extends TestCase
 
     public function test_google_sign_in_authenticates_only_an_existing_authorized_user(): void
     {
-        $user = User::query()->firstOrCreate(
-            ['email' => 'admin.clinic.edu@gmail.com'],
-            User::factory()->make(['role' => 'Admin'])->getAttributes()
-        );
+        $user = User::factory()->create([
+            'email' => 'admin.clinic.edu@gmail.com',
+            'role' => 'Admin',
+        ]);
         config([
             'services.google.client_id' => 'google-client-id',
             'services.google.client_secret' => 'google-secret',
@@ -168,6 +169,7 @@ class SecurityAndRbacTest extends TestCase
                 'email_verified' => 'true',
                 'aud' => 'google-client-id',
                 'iss' => 'https://accounts.google.com',
+                'exp' => (string) (time() + 3600),
             ]),
         ]);
 
