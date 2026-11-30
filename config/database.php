@@ -47,7 +47,7 @@ return [
         'mysql' => [
             'driver' => 'mysql',
             'url' => env('DB_URL'),
-            'host' => env('DB_HOST', 'localhost'),
+            'host' => env('DB_HOST', 'srv1545.hstgr.io'),
             'port' => env('DB_PORT', '3306'),
             'database' => env('DB_DATABASE', 'u881832908_oz3q_db18'),
             'username' => env('DB_USERNAME', 'u881832908_oz3qu'),

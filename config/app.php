@@ -39,7 +39,9 @@ return [
      
       
 
-    'debug' => (bool) env('APP_DEBUG', false),
+    // Never expose stack traces, SQL statements, or environment details on a live site.
+    // Local and testing environments can still opt in to debugging through APP_DEBUG.
+    'debug' => env('APP_ENV') === 'production' ? false : (bool) env('APP_DEBUG', false),
 
       
                                                                                
