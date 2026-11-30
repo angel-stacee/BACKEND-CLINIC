@@ -222,6 +222,39 @@ class SecurityAndRbacTest extends TestCase
         $res->assertCreated();
     }
 
+    public function test_an_active_student_id_cannot_be_registered_twice(): void
+    {
+        $nurse = User::factory()->create(['role' => 'Nurse']);
+        Sanctum::actingAs($nurse);
+
+        Student::create([
+            'student_id' => '20249991',
+            'first_name' => 'Existing',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => '1st Year',
+            'section' => 'A',
+            'sex' => 'Female',
+            'birth_date' => '2006-01-01',
+            'contact_number' => '09123456789',
+            'address' => 'Tagoloan',
+        ]);
+
+        $this->postJson('/api/students', [
+            'student_id' => '20249991',
+            'first_name' => 'Duplicate',
+            'last_name' => 'Student',
+            'course' => 'BSIT',
+            'year_level' => '1st Year',
+            'section' => 'A',
+            'sex' => 'Male',
+            'birth_date' => '2006-01-02',
+            'contact_number' => '09987654321',
+            'address' => 'Tagoloan',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('student_id');
+    }
+
     public function test_restoring_clinic_visit_deducts_batch_stock_via_inventory_service(): void
     {
         $nurse = User::factory()->create(['role' => 'Nurse']);
