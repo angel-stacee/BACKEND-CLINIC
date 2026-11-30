@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -117,6 +118,72 @@ class SecurityAndRbacTest extends TestCase
         // Admin can forceDelete
         Sanctum::actingAs($adminUser);
         $this->deleteJson("/api/students/{$student->id}/force")->assertOk();
+    }
+
+    public function test_google_sign_in_rejects_an_unapproved_account_without_creating_a_user(): void
+    {
+        config([
+            'services.google.client_id' => 'google-client-id',
+            'services.google.client_secret' => 'google-secret',
+            'services.google.redirect' => 'http://localhost/api/auth/google/callback',
+            'services.google.allowed_emails' => ['admin.clinic.edu@gmail.com'],
+            'services.frontend.url' => 'http://localhost:5173',
+        ]);
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response(['id_token' => 'google-id-token']),
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
+                'email' => 'unauthorized@gmail.com',
+                'email_verified' => 'true',
+                'aud' => 'google-client-id',
+                'iss' => 'https://accounts.google.com',
+            ]),
+        ]);
+
+        $redirect = $this->get('/api/auth/google/redirect')->assertRedirect();
+        parse_str(parse_url($redirect->headers->get('Location'), PHP_URL_QUERY), $query);
+
+        $this->get('/api/auth/google/callback?code=valid-code&state='.$query['state'])
+            ->assertRedirect('http://localhost:5173/login#google_error=This%20Google%20account%20is%20not%20authorized%20for%20TCC%20Clinic.');
+
+        $this->assertDatabaseMissing('users', ['email' => 'unauthorized@gmail.com']);
+    }
+
+    public function test_google_sign_in_authenticates_only_an_existing_authorized_user(): void
+    {
+        $user = User::query()->firstOrCreate(
+            ['email' => 'admin.clinic.edu@gmail.com'],
+            User::factory()->make(['role' => 'Admin'])->getAttributes()
+        );
+        config([
+            'services.google.client_id' => 'google-client-id',
+            'services.google.client_secret' => 'google-secret',
+            'services.google.redirect' => 'http://localhost/api/auth/google/callback',
+            'services.google.allowed_emails' => ['admin.clinic.edu@gmail.com'],
+            'services.frontend.url' => 'http://localhost:5173',
+        ]);
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response(['id_token' => 'google-id-token']),
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
+                'email' => 'admin.clinic.edu@gmail.com',
+                'email_verified' => 'true',
+                'aud' => 'google-client-id',
+                'iss' => 'https://accounts.google.com',
+            ]),
+        ]);
+
+        $redirect = $this->get('/api/auth/google/redirect')->assertRedirect();
+        parse_str(parse_url($redirect->headers->get('Location'), PHP_URL_QUERY), $query);
+        $callback = $this->get('/api/auth/google/callback?code=valid-code&state='.$query['state'])->assertRedirect();
+        parse_str(parse_url($callback->headers->get('Location'), PHP_URL_FRAGMENT), $fragment);
+
+        $this->postJson('/api/auth/google/exchange', ['code' => $fragment['google_auth']])
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id)
+            ->assertJsonPath('user.role', $user->role)
+            ->assertJsonStructure(['token']);
+
+        // The exchange code is one-time and cannot mint a second local token.
+        $this->postJson('/api/auth/google/exchange', ['code' => $fragment['google_auth']])->assertUnauthorized();
     }
 
     public function test_soft_deleted_student_id_can_be_re_registered(): void

@@ -7,6 +7,7 @@ use App\Http\Controllers\ClinicQueueController;
 use App\Http\Controllers\ClinicVisitController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FacultyController;
+use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\MedicationScheduleController;
 use App\Http\Controllers\MedicineController;
 use App\Http\Controllers\NotificationController;
@@ -26,6 +27,9 @@ Route::get('/login', function () {
 });
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->middleware('throttle:login');
+Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->middleware('throttle:login');
+Route::post('/auth/google/exchange', [GoogleAuthController::class, 'exchange'])->middleware('throttle:login');
 Route::post('/forgot-password/send-otp', [AuthController::class, 'sendResetOtp'])->middleware('throttle:otp');
 Route::post('/forgot-password/verify-otp', [AuthController::class, 'verifyResetOtp'])->middleware('throttle:otp');
 Route::post('/forgot-password/reset', [AuthController::class, 'resetPasswordWithOtp'])->middleware('throttle:otp');
