@@ -126,7 +126,8 @@ class GoogleAuthController extends Controller
 
     private function frontendLoginUrl(): string
     {
-        return rtrim((string) config('services.frontend.url', 'http://localhost:5173'), '/') . '/login';
+        $defaultFrontend = app()->environment('production') ? 'https://tcc-clinic.cloud' : 'http://localhost:5173';
+        return rtrim((string) config('services.frontend.url', $defaultFrontend), '/') . '/login';
     }
 
     private function redirectToFrontendError(string $message): RedirectResponse

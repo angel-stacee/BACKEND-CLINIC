@@ -3,7 +3,7 @@
 return [
 
     'frontend' => [
-        'url' => env('FRONTEND_URL', 'http://localhost:5173'),
+        'url' => env('FRONTEND_URL', env('APP_ENV') === 'production' ? 'https://tcc-clinic.cloud' : 'http://localhost:5173'),
     ],
 
     'google' => [
