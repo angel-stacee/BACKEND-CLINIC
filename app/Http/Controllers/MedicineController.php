@@ -302,6 +302,52 @@ class MedicineController extends Controller
         ], 201);
     }
 
+    public function updateBatch(Request $request, \App\Models\MedicineBatch $batch)
+    {
+        $validated = $request->validate([
+            'current_quantity' => 'required|integer|min:0',
+            'expiration_date' => 'required|date',
+            'remarks' => 'nullable|string|max:500',
+        ]);
+
+        $batch->current_quantity = (int) $validated['current_quantity'];
+        if ($batch->current_quantity > (int) $batch->initial_quantity) {
+            $batch->initial_quantity = $batch->current_quantity;
+        }
+        $batch->expiration_date = $validated['expiration_date'];
+        if (array_key_exists('remarks', $validated)) {
+            $batch->remarks = $validated['remarks'];
+        }
+        $batch->save();
+
+        $medicine = $batch->medicine;
+        if ($medicine) {
+            $this->inventoryService->syncMedicineFromBatches($medicine);
+        }
+
+        return response()->json([
+            'message' => "Batch {$batch->batch_number} updated.",
+            'batch' => $batch->fresh(),
+            'medicine' => $medicine?->fresh(),
+        ]);
+    }
+
+    public function destroyBatch(\App\Models\MedicineBatch $batch)
+    {
+        $medicine = $batch->medicine;
+        $batchNumber = $batch->batch_number;
+        $batch->delete();
+
+        if ($medicine) {
+            $this->inventoryService->syncMedicineFromBatches($medicine);
+        }
+
+        return response()->json([
+            'message' => "Batch {$batchNumber} deleted.",
+            'medicine' => $medicine?->fresh(),
+        ]);
+    }
+
     /**
      * Requirement 2 & 4: Automatic Stock Issuing using FEFO and FIFO
      */

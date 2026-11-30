@@ -68,6 +68,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::get('/medicines/trashed', [MedicineController::class, 'trashed']);
         Route::post('/medicines/{id}/restore', [MedicineController::class, 'restore']);
         Route::post('/medicines/batches', [MedicineController::class, 'storeBatch']);
+        Route::put('/medicines/batches/{batch}', [MedicineController::class, 'updateBatch']);
+        Route::delete('/medicines/batches/{batch}', [MedicineController::class, 'destroyBatch']);
         Route::post('/medicines/dispense', [MedicineController::class, 'dispense']);
         Route::apiResource('medicines', MedicineController::class)->only(['store', 'update', 'destroy']);
 
