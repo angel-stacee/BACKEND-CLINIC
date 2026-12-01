@@ -10,7 +10,9 @@
         "laravel/framework": "^12.0",
         "laravel/sanctum": "^4.0",
         "laravel/socialite": "^5.33",
-        "openai-php/client": "^0.21.0"
+        "openai-php/client": "^0.21.0",
+        "resend/resend-laravel": "^1.7",
+        "resend/resend-php": "^1.0"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

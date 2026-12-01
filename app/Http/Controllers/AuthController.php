@@ -2,16 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use App\Mail\PasswordResetOtp;
 use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\PasswordResetEmailSender;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -252,7 +251,7 @@ class AuthController extends Controller
         ]);
     }
 
-    public function sendResetOtp(Request $request)
+    public function sendResetOtp(Request $request, PasswordResetEmailSender $emailSender)
     {
         $rawEmail = (string) $request->input('email', '');
         $cleanEmail = Str::lower(trim(str_replace(',', '.', $rawEmail)));
@@ -302,7 +301,7 @@ class AuthController extends Controller
         );
 
         try {
-            Mail::to($user->email, $user->name)->send(new PasswordResetOtp($user->name, $otp));
+            $emailSender->send($user, $otp);
 
             return response()->json([
                 'message' => 'If an account exists for this address, a verification code will be sent shortly.',
@@ -312,6 +311,7 @@ class AuthController extends Controller
             Log::warning('Password reset email delivery failed.', [
                 'user_id' => $user->id,
                 'exception' => $e::class,
+                'error' => $e->getMessage(),
             ]);
 
             return response()->json([
@@ -405,16 +405,34 @@ class AuthController extends Controller
             ], 429);
         }
 
-        $record = DB::table('password_reset_tokens')->where('email', $email)->first();
+        $didReset = DB::transaction(function () use ($email, $otp, $request, $user): bool {
+            $record = DB::table('password_reset_tokens')
+                ->where('email', $email)
+                ->lockForUpdate()
+                ->first();
 
-        $isValidOtp = false;
-        if ($record && ! Carbon::parse($record->created_at)->addMinutes(15)->isPast()) {
-            if (Hash::check($otp, $record->token)) {
-                $isValidOtp = true;
+            $isValidOtp = $record
+                && ! Carbon::parse($record->created_at)->addMinutes(15)->isPast()
+                && Hash::check($otp, $record->token);
+
+            if (! $user || ! $isValidOtp) {
+                return false;
             }
-        }
 
-        if (! $user || ! $isValidOtp) {
+            $user->update([
+                'password' => Hash::make($request->input('password')),
+            ]);
+
+            // Consume the OTP in the same transaction so it cannot reset twice.
+            DB::table('password_reset_tokens')->where('email', $email)->delete();
+
+            // Revoke active Sanctum tokens after a password reset.
+            $user->tokens()->delete();
+
+            return true;
+        });
+
+        if (! $didReset) {
             RateLimiter::hit($otpThrottleKey, 900);
 
             return response()->json([
@@ -423,16 +441,6 @@ class AuthController extends Controller
         }
 
         RateLimiter::clear($otpThrottleKey);
-
-        $user->update([
-            'password' => Hash::make($request->input('password')),
-        ]);
-
-        // Revoke active sessions / sanctum tokens for security
-        $user->tokens()->delete();
-
-        // Remove token from password_reset_tokens
-        DB::table('password_reset_tokens')->where('email', $email)->delete();
 
         return response()->json([
             'message' => 'Password has been reset successfully. You can now log in with your new password.',

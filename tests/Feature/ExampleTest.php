@@ -2,12 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Mail\PasswordResetOtp;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
@@ -23,7 +23,10 @@ class ExampleTest extends TestCase
 
     public function test_can_request_otp_and_reset_password(): void
     {
-        Mail::fake();
+        $this->configureResendTest();
+        Http::fake([
+            'https://api.resend.com/emails' => Http::response(['id' => 'resend-test-id'], 200),
+        ]);
 
         $user = User::factory()->create([
             'email' => 'nurse@tcc.edu.ph',
@@ -36,7 +39,15 @@ class ExampleTest extends TestCase
         ]);
 
         $response->assertStatus(200);
-        Mail::assertSent(PasswordResetOtp::class, fn (PasswordResetOtp $mail) => $mail->hasTo('nurse@tcc.edu.ph'));
+        Http::assertSent(fn (Request $request) =>
+            $request->url() === 'https://api.resend.com/emails'
+            && $request['to'] === ['nurse@tcc.edu.ph']
+            && str_contains($request['html'], 'Reset your password')
+        );
+
+        $this->postJson('/api/forgot-password/send-otp', [
+            'email' => 'nurse@tcc.edu.ph',
+        ])->assertStatus(429);
 
         // Check password_reset_tokens table has entry
         $resetRecord = DB::table('password_reset_tokens')->where('email', 'nurse@tcc.edu.ph')->first();
@@ -73,6 +84,13 @@ class ExampleTest extends TestCase
         // Token should be deleted from table
         $this->assertNull(DB::table('password_reset_tokens')->where('email', 'nurse@tcc.edu.ph')->first());
 
+        $this->postJson('/api/forgot-password/reset', [
+            'email' => 'nurse@tcc.edu.ph',
+            'otp' => '123456',
+            'password' => 'AnotherPassword123!',
+            'password_confirmation' => 'AnotherPassword123!',
+        ])->assertStatus(400);
+
         // User should now be able to log in with new password
         $loginResponse = $this->postJson('/api/login', [
             'email' => 'nurse@tcc.edu.ph',
@@ -91,5 +109,48 @@ class ExampleTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('message', 'If an account exists for this address, a verification code will be sent shortly.');
+    }
+
+    public function test_expired_otp_is_rejected(): void
+    {
+        User::factory()->create(['email' => 'expired@tcc.edu.ph']);
+        DB::table('password_reset_tokens')->insert([
+            'email' => 'expired@tcc.edu.ph',
+            'token' => Hash::make('123456'),
+            'created_at' => now()->subMinutes(16),
+        ]);
+
+        $this->postJson('/api/forgot-password/verify-otp', [
+            'email' => 'expired@tcc.edu.ph',
+            'otp' => '123456',
+        ])->assertBadRequest();
+    }
+
+    public function test_failed_email_delivery_returns_503_and_removes_pending_otp(): void
+    {
+        $this->configureResendTest();
+        Http::fake([
+            'https://api.resend.com/emails' => Http::response([
+                'statusCode' => 401,
+                'message' => 'API key is invalid',
+            ], 401),
+        ]);
+
+        User::factory()->create(['email' => 'mail-failure@tcc.edu.ph']);
+
+        $this->postJson('/api/forgot-password/send-otp', [
+            'email' => 'mail-failure@tcc.edu.ph',
+        ])->assertServiceUnavailable();
+
+        $this->assertNull(DB::table('password_reset_tokens')->where('email', 'mail-failure@tcc.edu.ph')->first());
+    }
+
+    private function configureResendTest(): void
+    {
+        config([
+            'services.resend.key' => 'resend-test-key',
+            'mail.from.address' => 'no-reply@tcc-clinic.test',
+            'mail.from.name' => 'TCC Clinic',
+        ]);
     }
 }
