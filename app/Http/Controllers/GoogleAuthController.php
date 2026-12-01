@@ -8,6 +8,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class GoogleAuthController extends Controller
@@ -82,7 +83,19 @@ class GoogleAuthController extends Controller
         ]);
 
         if (! $tokenResponse->successful()) {
-            return $this->redirectWithError('Failed to verify Google authorization code.', $frontendLoginUrl);
+            $googleError = strtolower((string) $tokenResponse->json('error', ''));
+            Log::warning('Google authorization code exchange failed.', [
+                'status' => $tokenResponse->status(),
+                'google_error' => $googleError,
+            ]);
+
+            $message = match ($googleError) {
+                'invalid_client' => 'Google Sign-In credentials are invalid. Update GOOGLE_CLIENT_SECRET in Railway for the configured client ID.',
+                'invalid_grant' => 'Google could not exchange this sign-in code. Restart sign-in and verify the authorized callback URL.',
+                default => 'Google could not verify the authorization code. Check the backend logs and OAuth client settings.',
+            };
+
+            return $this->redirectWithError($message, $frontendLoginUrl);
         }
 
         $idToken = (string) $tokenResponse->json('id_token', '');
