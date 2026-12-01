@@ -9,7 +9,9 @@ return [
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
-        'redirect' => env('GOOGLE_REDIRECT_URI'),
+        'redirect' => env('GOOGLE_REDIRECT_URI', env('APP_ENV') === 'production'
+            ? 'https://api.tcc-clinic.cloud/api/auth/google/callback'
+            : 'http://127.0.0.1:8000/api/auth/google/callback'),
         // Existing accounts only; this list never creates or elevates a user.
         'allowed_emails' => array_values(array_filter(array_map(
             'trim',

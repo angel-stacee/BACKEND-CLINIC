@@ -140,7 +140,7 @@ class SecurityAndRbacTest extends TestCase
             ]),
         ]);
 
-        $redirect = $this->get('/api/auth/google/redirect')->assertRedirect();
+        $redirect = $this->withHeader('Origin', 'http://localhost:5173')->get('/api/auth/google/redirect')->assertRedirect();
         parse_str(parse_url($redirect->headers->get('Location'), PHP_URL_QUERY), $query);
 
         $this->get('/api/auth/google/callback?code=valid-code&state='.$query['state'])
@@ -173,7 +173,7 @@ class SecurityAndRbacTest extends TestCase
             ]),
         ]);
 
-        $redirect = $this->get('/api/auth/google/redirect')->assertRedirect();
+        $redirect = $this->withHeader('Origin', 'http://localhost:5173')->get('/api/auth/google/redirect')->assertRedirect();
         parse_str(parse_url($redirect->headers->get('Location'), PHP_URL_QUERY), $query);
         $callback = $this->get('/api/auth/google/callback?code=valid-code&state='.$query['state'])->assertRedirect();
         parse_str(parse_url($callback->headers->get('Location'), PHP_URL_FRAGMENT), $fragment);
