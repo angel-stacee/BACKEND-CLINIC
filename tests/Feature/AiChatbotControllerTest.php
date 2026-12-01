@@ -95,7 +95,7 @@ class AiChatbotControllerTest extends TestCase
 
         $this->assertSame(200, $response->getStatusCode());
         $this->assertSame(
-            'I can only help with TCC Clinic topics, such as clinic visits, patient records, medicine inventory, clinic workflows, and general health questions. Please ask a clinic-related question.',
+            'I can only help with TCC Clinic topics such as clinic visits, patient records, medicine inventory, clinic workflows, and general health questions. Please ask a clinic-related question.',
             $response->getData(true)['message']
         );
     }

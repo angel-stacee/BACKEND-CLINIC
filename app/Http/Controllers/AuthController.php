@@ -308,7 +308,7 @@ class AuthController extends Controller
             ]);
         } catch (\Throwable $e) {
             DB::table('password_reset_tokens')->where('email', $email)->delete();
-            Log::warning('Password reset email delivery failed.', [
+            Log::error('Password reset email delivery failed.', [
                 'user_id' => $user->id,
                 'exception' => $e::class,
                 'error' => $e->getMessage(),

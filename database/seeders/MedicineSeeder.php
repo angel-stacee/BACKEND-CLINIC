@@ -14,6 +14,10 @@ class MedicineSeeder extends Seeder
      */
     public function run(): void
     {
+        if (app()->environment('production')) {
+            throw new \LogicException('The medicine catalog seeder is disabled in production to protect live inventory.');
+        }
+
         // 1. Remove redundant exact duplicate rows that are NOT referenced in clinic visits
         $referencedIds = ClinicVisit::whereNotNull('medicine_id')
             ->pluck('medicine_id')

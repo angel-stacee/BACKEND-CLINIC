@@ -10,6 +10,13 @@ class PasswordResetEmailSender
 {
     public function send(User $user, string $otp): void
     {
+        if (! in_array(config('mail.default'), ['resend', 'resend_api'], true)) {
+            \Illuminate\Support\Facades\Mail::to($user->email, $user->name)
+                ->send(new \App\Mail\PasswordResetOtp($user->name, $otp));
+
+            return;
+        }
+
         $apiKey = (string) config('services.resend.key', '');
         $fromAddress = (string) config('mail.from.address', '');
         $fromName = str_replace(["\r", "\n"], '', (string) config('mail.from.name', 'TCC Clinic'));

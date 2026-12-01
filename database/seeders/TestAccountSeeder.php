@@ -9,6 +9,10 @@ class TestAccountSeeder extends Seeder
 {
     public function run(): void
     {
+        if (app()->environment('production')) {
+            throw new \LogicException('Test accounts must never be created in production.');
+        }
+
         User::updateOrCreate(
             ['email' => 'test.admin@tcc-clinic.edu'],
             [

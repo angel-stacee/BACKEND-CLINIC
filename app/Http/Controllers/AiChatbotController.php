@@ -47,7 +47,7 @@ class AiChatbotController extends Controller
 
         // 2. Check for medical query
         $isMedicalQuery = (bool) preg_match(
-            '/\b(headache|fever|pain|cough|cold|flu|sick|ill|nausea|vomit|diarrhea|dizzy|sore throat|stomach|injury|wound|bleed|burn|allergy|asthma|medicine for|medication for|suggest.*medicine|what.*take|treat|cure|remedy|prescribe|symptom)/i',
+            '/\b(?:headache|fever|pain|cough|cold|flu|sick|ill|nausea|vomit|diarrhea|dizzy|sore throat|stomach|injury|wound|bleed|burn|allergy|asthma|medicine\s+for|medication\s+for|suggest.*\bmedicine\b|what.*\btake\b|treat(?:ment|ments|ed|ing|s)?|cure|remedy|prescribe|symptom)\b/i',
             $latestUserMessage
         );
 

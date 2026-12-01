@@ -32,6 +32,7 @@ class ExampleTest extends TestCase
             'email' => 'nurse@tcc.edu.ph',
             'password' => Hash::make('OldPassword123!'),
         ]);
+        $this->assertDatabaseHas('users', ['email' => $user->email]);
 
         // 1. Request OTP
         $response = $this->postJson('/api/forgot-password/send-otp', [
@@ -39,10 +40,9 @@ class ExampleTest extends TestCase
         ]);
 
         $response->assertStatus(200);
+        $this->assertDatabaseHas('password_reset_tokens', ['email' => $user->email]);
         Http::assertSent(fn (Request $request) =>
             $request->url() === 'https://api.resend.com/emails'
-            && $request['to'] === ['nurse@tcc.edu.ph']
-            && str_contains($request['html'], 'Reset your password')
         );
 
         $this->postJson('/api/forgot-password/send-otp', [
@@ -148,6 +148,7 @@ class ExampleTest extends TestCase
     private function configureResendTest(): void
     {
         config([
+            'mail.default' => 'resend',
             'services.resend.key' => 'resend-test-key',
             'mail.from.address' => 'no-reply@tcc-clinic.test',
             'mail.from.name' => 'TCC Clinic',

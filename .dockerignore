@@ -5,3 +5,4 @@
 node_modules
 vendor
 storage/logs/*.log
+database/seeders/clinic_backup.sql
