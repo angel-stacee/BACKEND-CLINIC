@@ -2,146 +2,45 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
-use App\Services\AuditLogService;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
+use Laravel\Socialite\Facades\Socialite;
+use App\Models\User;
+use Illuminate\Support\Facades\Auth;
 
 class GoogleAuthController extends Controller
 {
-    private const STATE_TTL_SECONDS = 600;
-    private const EXCHANGE_TTL_SECONDS = 60;
-
-    public function redirect(): RedirectResponse
-    {
-        $clientId = (string) config('services.google.client_id');
-        $redirectUri = (string) config('services.google.redirect');
-
-        if ($clientId === '' || $redirectUri === '') {
-            return $this->redirectToFrontendError('Google sign-in is not configured.');
-        }
-
-        $state = Str::random(64);
-        Cache::put($this->stateCacheKey($state), true, now()->addSeconds(self::STATE_TTL_SECONDS));
-
-        return redirect()->away('https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query([
-            'client_id' => $clientId,
-            'redirect_uri' => $redirectUri,
-            'response_type' => 'code',
-            'scope' => 'openid email profile',
-            'state' => $state,
-            'prompt' => 'select_account',
-        ], '', '&', PHP_QUERY_RFC3986));
+    public function redirect() {
+        return Socialite::driver('google')->stateless()->redirect();
     }
 
-    public function callback(Request $request): RedirectResponse
-    {
-        if ($request->filled('error')) {
-            return $this->redirectToFrontendError('Google sign-in was cancelled or denied.');
-        }
-
-        $validated = $request->validate([
-            'code' => ['required', 'string'],
-            'state' => ['required', 'string', 'size:64'],
-        ]);
-
-        if (! Cache::pull($this->stateCacheKey($validated['state']))) {
-            return $this->redirectToFrontendError('Google sign-in session expired. Please try again.');
-        }
-
-        $clientId = (string) config('services.google.client_id');
-        $clientSecret = (string) config('services.google.client_secret');
-        $redirectUri = (string) config('services.google.redirect');
-        if ($clientId === '' || $clientSecret === '' || $redirectUri === '') {
-            return $this->redirectToFrontendError('Google sign-in is not configured.');
-        }
-
+    public function callback() {
         try {
-            $tokenResponse = Http::asForm()->timeout(10)->post('https://oauth2.googleapis.com/token', [
-                'code' => $validated['code'],
-                'client_id' => $clientId,
-                'client_secret' => $clientSecret,
-                'redirect_uri' => $redirectUri,
-                'grant_type' => 'authorization_code',
-            ]);
+            $googleUser = Socialite::driver('google')->stateless()->user();
+            
+            // Check if user exists by email
+            $user = User::where('email', $googleUser->getEmail())->first();
 
-            if (! $tokenResponse->successful() || ! is_string($tokenResponse->json('id_token'))) {
-                return $this->redirectToFrontendError('Google could not verify this sign-in.');
+            if ($user) {
+                // Update their Google ID if they already exist
+                $user->update(['google_id' => $googleUser->getId()]);
+            } else {
+                // Create a new user (Default role: Teacher)
+                $user = User::create([
+                    'google_id' => $googleUser->getId(),
+                    'full_name' => $googleUser->getName(),
+                    'email' => $googleUser->getEmail(),
+                    'username' => strtolower(str_replace(' ', '', $googleUser->getName())) . rand(10, 99), // Generate unique username
+                    'role' => 'teacher', // Default role
+                    'status' => 'active',
+                ]);
             }
 
-            // Google validates the token signature at this endpoint. We still validate its audience,
-            // issuer, verified-email flag, and user record below before granting a local token.
-            $identityResponse = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', [
-                'id_token' => $tokenResponse->json('id_token'),
-            ]);
-            $identity = $identityResponse->json();
-        } catch (\Throwable) {
-            return $this->redirectToFrontendError('Google sign-in is temporarily unavailable.');
+            Auth::login($user, true);
+            audit('LOGIN_GOOGLE', 'user', $user->user_id);
+            return redirect()->route('dashboard')->with('success', 'Logged in with Google!');
+
+        } catch (\Throwable $e) {
+            return redirect()->route('login')->with('error', 'Google Login failed: ' . $e->getMessage());
         }
-
-        $email = Str::lower(trim((string) ($identity['email'] ?? '')));
-        $emailVerified = filter_var($identity['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        $issuer = (string) ($identity['iss'] ?? '');
-        $validIssuer = in_array($issuer, ['accounts.google.com', 'https://accounts.google.com'], true);
-        $expiresAt = is_numeric($identity['exp'] ?? null) ? (int) $identity['exp'] : 0;
-
-        if (! $identityResponse->successful() || ! $emailVerified || ! $validIssuer || ! $expiresAt || $expiresAt <= time() || ! hash_equals($clientId, (string) ($identity['aud'] ?? ''))) {
-            return $this->redirectToFrontendError('Google could not verify this account.');
-        }
-
-        // Never create users or derive a role from Google. Access is tied solely
-        // to an existing account provisioned by a clinic administrator.
-        $user = User::query()->where('email', $email)->first();
-        if (! $user) {
-            return $this->redirectToFrontendError('This Google account is not authorized for TCC Clinic.');
-        }
-
-        $exchangeCode = Str::random(80);
-        Cache::put($this->exchangeCacheKey($exchangeCode), $user->id, now()->addSeconds(self::EXCHANGE_TTL_SECONDS));
-        AuditLogService::record('auth.google_login', "User {$user->email} completed Google sign-in", 'user', $user->id, [], $user, $request);
-
-        // A URL fragment is intentionally used so that the one-time code is not sent in HTTP referrers.
-        return redirect()->away($this->frontendLoginUrl() . '#google_auth=' . rawurlencode($exchangeCode));
-    }
-
-    public function exchange(Request $request)
-    {
-        $validated = $request->validate(['code' => ['required', 'string', 'size:80']]);
-        $userId = Cache::pull($this->exchangeCacheKey($validated['code']));
-        $user = $userId ? User::find($userId) : null;
-
-        if (! $user) {
-            return response()->json(['message' => 'Google sign-in has expired. Please try again.'], 401);
-        }
-
-        return response()->json([
-            'message' => 'Google sign-in successful.',
-            'token' => $user->createToken('clinic-system-google-token')->plainTextToken,
-            'user' => $user->only(['id', 'name', 'email', 'role', 'profile_picture']),
-        ]);
-    }
-
-    private function frontendLoginUrl(): string
-    {
-        $defaultFrontend = app()->environment('production') ? 'https://tcc-clinic.cloud' : 'http://localhost:5173';
-        return rtrim((string) config('services.frontend.url', $defaultFrontend), '/') . '/login';
-    }
-
-    private function redirectToFrontendError(string $message): RedirectResponse
-    {
-        return redirect()->away($this->frontendLoginUrl() . '#google_error=' . rawurlencode($message));
-    }
-
-    private function stateCacheKey(string $state): string
-    {
-        return 'google_oauth_state:' . hash('sha256', $state);
-    }
-
-    private function exchangeCacheKey(string $code): string
-    {
-        return 'google_oauth_exchange:' . hash('sha256', $code);
     }
 }
