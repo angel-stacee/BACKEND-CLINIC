@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Mail\PasswordResetOtp;
 use App\Models\User;
 use App\Services\AuditLogService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -19,86 +21,106 @@ class AuthController extends Controller
 {
     public function login(Request $request)
     {
-        $rawLogin = (string) $request->input('email', $request->input('login', ''));
-        $loginInput = Str::lower(trim(str_replace(',', '.', $rawLogin)));
-        $inputPassword = (string) $request->input('password', '');
-
-        $request->validate([
+        $validator = Validator::make($request->all(), [
+            'email' => 'nullable|string|max:255',
+            'login' => 'nullable|string|max:255',
             'password' => 'required|string',
         ]);
 
-        if ($loginInput === '') {
+        $validator->after(function ($validator) use ($request): void {
+            if (! $request->filled('email') && ! $request->filled('login')) {
+                $validator->errors()->add('email', 'Email or user identifier is required.');
+            }
+        });
+
+        if ($validator->fails()) {
             return response()->json([
-                'message' => 'Email or user identifier is required.',
-            ], 422);
+                'message' => 'Invalid login request.',
+                'errors' => $validator->errors(),
+            ], 400);
         }
 
-        $throttleKey = 'login_attempt:'.Str::transliterate($loginInput.'|'.$request->ip());
+        $rawLogin = (string) ($request->input('email') ?: $request->input('login', ''));
+        $loginInput = Str::lower(trim(str_replace(',', '.', $rawLogin)));
+        $inputPassword = (string) $request->input('password', '');
 
-        // Check if user has exceeded 5 failed attempts
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $seconds = RateLimiter::availableIn($throttleKey);
+        try {
+            $throttleKey = 'login_attempt:'.Str::transliterate($loginInput.'|'.$request->ip());
 
-            return response()->json([
-                'message' => "Too many failed login attempts (5/5). Account temporarily locked. Please try again in {$seconds} seconds or reset your password.",
-                'locked' => true,
-                'retry_after' => $seconds,
-                'remaining_attempts' => 0,
-            ], 429);
-        }
-
-        $user = User::query()
-            ->select(['id', 'name', 'email', 'role', 'profile_picture', 'password'])
-            ->where('email', $loginInput)
-            ->when(ctype_digit($loginInput), fn ($q) => $q->orWhere('id', (int) $loginInput))
-            ->first();
-
-        $isValidPassword = $user && Hash::check($inputPassword, $user->password);
-
-        if (! $user || ! $isValidPassword) {
-            // Register failed attempt (locked for 60 seconds upon reaching 5 attempts)
-            RateLimiter::hit($throttleKey, 60);
-            $remaining = RateLimiter::remaining($throttleKey, 5);
-
-            if ($remaining <= 0) {
+            // Check if user has exceeded 5 failed attempts
+            if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
                 $seconds = RateLimiter::availableIn($throttleKey);
 
                 return response()->json([
-                    'message' => "Too many failed login attempts (5/5). Account temporarily locked for {$seconds} seconds. Please use Forgot Password to reset your password.",
+                    'message' => "Too many failed login attempts (5/5). Account temporarily locked. Please try again in {$seconds} seconds or reset your password.",
                     'locked' => true,
                     'retry_after' => $seconds,
                     'remaining_attempts' => 0,
                 ], 429);
             }
 
+            $user = User::query()
+                ->select(['id', 'name', 'email', 'role', 'profile_picture', 'password'])
+                ->where('email', $loginInput)
+                ->when(ctype_digit($loginInput), fn ($q) => $q->orWhere('id', (int) $loginInput))
+                ->first();
+
+            $isValidPassword = $user && Hash::check($inputPassword, $user->password);
+
+            if (! $user || ! $isValidPassword) {
+                // Register failed attempt (locked for 60 seconds upon reaching 5 attempts)
+                RateLimiter::hit($throttleKey, 60);
+                $remaining = RateLimiter::remaining($throttleKey, 5);
+
+                if ($remaining <= 0) {
+                    $seconds = RateLimiter::availableIn($throttleKey);
+
+                    return response()->json([
+                        'message' => "Too many failed login attempts (5/5). Account temporarily locked for {$seconds} seconds. Please use Forgot Password to reset your password.",
+                        'locked' => true,
+                        'retry_after' => $seconds,
+                        'remaining_attempts' => 0,
+                    ], 429);
+                }
+
+                return response()->json([
+                    'message' => "Invalid email or password. You have {$remaining} attempt(s) remaining.",
+                    'remaining_attempts' => $remaining,
+                ], 401);
+            }
+
+            // On successful credentials, clear the rate limiter
+            RateLimiter::clear($throttleKey);
+
+            AuditLogService::record(
+                'auth.login',
+                "User {$user->email} logged in",
+                'user',
+                $user->id,
+                [],
+                $user,
+                $request
+            );
+
+            $token = $user->createToken(
+                'clinic-system-token'
+            )->plainTextToken;
+
             return response()->json([
-                'message' => "Invalid email or password. You have {$remaining} attempt(s) remaining.",
-                'remaining_attempts' => $remaining,
-            ], 401);
+                'message' => 'Login successful.',
+                'token' => $token,
+                'user' => $this->userPayload($user),
+            ]);
+        } catch (QueryException $exception) {
+            Log::error('Login endpoint database operation failed.', [
+                'exception' => $exception,
+                'request_id' => $request->headers->get('X-Request-ID'),
+            ]);
+
+            return response()->json([
+                'message' => 'Authentication is temporarily unavailable. Please try again later.',
+            ], 503);
         }
-
-        // On successful credentials, clear the rate limiter
-        RateLimiter::clear($throttleKey);
-
-        AuditLogService::record(
-            'auth.login',
-            "User {$user->email} logged in",
-            'user',
-            $user->id,
-            [],
-            $user,
-            $request
-        );
-
-        $token = $user->createToken(
-            'clinic-system-token'
-        )->plainTextToken;
-
-        return response()->json([
-            'message' => 'Login successful.',
-            'token' => $token,
-            'user' => $this->userPayload($user),
-        ]);
     }
 
     public function logout(Request $request)

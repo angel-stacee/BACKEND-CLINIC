@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\OrganizationCategory;
 use App\Models\OrganizationMember;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class OrganizationController extends Controller
@@ -16,9 +18,20 @@ class OrganizationController extends Controller
      */
     public function index(): JsonResponse
     {
-        $this->ensureSeeded();
+        try {
+            $this->ensureSeeded();
 
-        return response()->json($this->buildFullStructure());
+            return response()->json($this->buildFullStructure());
+        } catch (QueryException $exception) {
+            Log::error('Organization endpoint database query failed.', [
+                'exception' => $exception,
+                'request_id' => request()->headers->get('X-Request-ID'),
+            ]);
+
+            return response()->json([
+                'message' => 'Organization information is temporarily unavailable.',
+            ], 503);
+        }
     }
 
     /**
@@ -53,9 +66,9 @@ class OrganizationController extends Controller
         $category = $validated['category'];
         $memberId = $id ?? $request->input('id');
 
-        if (!$memberId) {
+        if (! $memberId) {
             $prefix = $category === 'clinic' ? 'c' : 'a';
-            $memberId = $prefix . '-' . Str::random(6);
+            $memberId = $prefix.'-'.Str::random(6);
         }
 
         $dutyHours = $request->input('dutyHours', $request->input('duty_hours', ''));
@@ -105,7 +118,7 @@ class OrganizationController extends Controller
     {
         $member = OrganizationMember::find($id);
 
-        if (!$member) {
+        if (! $member) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Personnel not found.',
@@ -212,7 +225,7 @@ class OrganizationController extends Controller
      */
     private function ensureSeeded(bool $force = false): void
     {
-        if (!$force && OrganizationMember::exists()) {
+        if (! $force && OrganizationMember::exists()) {
             return;
         }
 
