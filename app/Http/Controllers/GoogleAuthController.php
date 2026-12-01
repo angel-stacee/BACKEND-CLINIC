@@ -21,10 +21,10 @@ class GoogleAuthController extends Controller
     public function redirect(Request $request): RedirectResponse
     {
         $clientId = (string) config('services.google.client_id');
-        $redirectUri = (string) config('services.google.redirect');
+        $redirectUri = $this->googleRedirectUri();
 
         if ($clientId === '' || $redirectUri === '') {
-            return $this->redirectWithError('Google Sign-In is not configured.');
+            return $this->redirectWithError('Google Sign-In is not configured.', $this->frontendLoginUrl($request));
         }
 
         $state = Str::random(40);
@@ -50,25 +50,28 @@ class GoogleAuthController extends Controller
      */
     public function callback(Request $request): RedirectResponse
     {
-        if ($request->filled('error')) {
-            return $this->redirectWithError('Google Sign-In was cancelled or failed.', $request);
-        }
-
         $state = (string) $request->query('state', '');
         $code = (string) $request->query('code', '');
-
         $stateData = $state !== '' ? Cache::pull($this->stateCacheKey($state)) : null;
+        $frontendLoginUrl = is_array($stateData)
+            ? (string) ($stateData['frontend_url'] ?? $this->frontendLoginUrl())
+            : $this->frontendLoginUrl();
+
+        if ($request->filled('error')) {
+            return $this->redirectWithError('Google Sign-In was cancelled or failed.', $frontendLoginUrl);
+        }
+
         if (! is_array($stateData)) {
-            return $this->redirectWithError('Invalid or expired Google Sign-In state.', $request);
+            return $this->redirectWithError('Invalid or expired Google Sign-In state.', $frontendLoginUrl);
         }
 
         if ($code === '') {
-            return $this->redirectWithError('Missing Google authorization code.', $request);
+            return $this->redirectWithError('Missing Google authorization code.', $frontendLoginUrl);
         }
 
         $clientId = (string) config('services.google.client_id');
         $clientSecret = (string) config('services.google.client_secret');
-        $redirectUri = (string) config('services.google.redirect');
+        $redirectUri = $this->googleRedirectUri();
 
         $tokenResponse = Http::asForm()->post('https://oauth2.googleapis.com/token', [
             'code' => $code,
@@ -79,12 +82,12 @@ class GoogleAuthController extends Controller
         ]);
 
         if (! $tokenResponse->successful()) {
-            return $this->redirectWithError('Failed to verify Google authorization code.', $request);
+            return $this->redirectWithError('Failed to verify Google authorization code.', $frontendLoginUrl);
         }
 
         $idToken = (string) $tokenResponse->json('id_token', '');
         if ($idToken === '') {
-            return $this->redirectWithError('Google did not return an ID token.', $request);
+            return $this->redirectWithError('Google did not return an ID token.', $frontendLoginUrl);
         }
 
         $tokenInfoResponse = Http::get('https://oauth2.googleapis.com/tokeninfo', [
@@ -92,7 +95,7 @@ class GoogleAuthController extends Controller
         ]);
 
         if (! $tokenInfoResponse->successful()) {
-            return $this->redirectWithError('Invalid Google ID token.', $request);
+            return $this->redirectWithError('Invalid Google ID token.', $frontendLoginUrl);
         }
 
         $payload = $tokenInfoResponse->json();
@@ -111,7 +114,7 @@ class GoogleAuthController extends Controller
             || ! in_array($iss, $validIssuers, true)
             || $exp <= time()
         ) {
-            return $this->redirectWithError('Google account verification failed.', $request);
+            return $this->redirectWithError('Google account verification failed.', $frontendLoginUrl);
         }
 
         $allowedEmails = array_values(array_filter(array_map(
@@ -120,21 +123,19 @@ class GoogleAuthController extends Controller
         )));
 
         if ($allowedEmails !== [] && ! in_array($email, $allowedEmails, true)) {
-            return $this->redirectWithError('This Google account is not authorized for TCC Clinic.', $request);
+            return $this->redirectWithError('This Google account is not authorized for TCC Clinic.', $frontendLoginUrl);
         }
 
         $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
 
         if (! $user) {
-            return $this->redirectWithError('This Google account is not authorized for TCC Clinic.', $request);
+            return $this->redirectWithError('This Google account is not authorized for TCC Clinic.', $frontendLoginUrl);
         }
 
         $exchangeCode = Str::random(48);
         Cache::put($this->exchangeCacheKey($exchangeCode), $user->id, now()->addMinutes(self::EXCHANGE_TTL_MINUTES));
 
-        $frontendUrl = (string) ($stateData['frontend_url'] ?? $this->frontendLoginUrl());
-
-        return redirect()->away($frontendUrl . '#google_auth=' . rawurlencode($exchangeCode));
+        return redirect()->away($frontendLoginUrl . '#google_auth=' . rawurlencode($exchangeCode));
     }
 
     /**
@@ -179,39 +180,77 @@ class GoogleAuthController extends Controller
     private function frontendLoginUrl(?Request $request = null): string
     {
         $configuredUrl = rtrim((string) config('services.frontend.url', 'http://localhost:5173'), '/');
-        $configuredHost = parse_url($configuredUrl, PHP_URL_HOST);
-        $origin = $request?->headers->get('origin');
-        $originHost = is_string($origin) ? parse_url($origin, PHP_URL_HOST) : null;
+        $origin = $request?->query('frontend_url') ?: $request?->headers->get('origin');
 
-        // Keep the OAuth return on the same frontend that initiated it. Only trust
-        // origins matching the configured frontend host (including its www alias).
-        if (is_string($origin) && is_string($originHost) && $this->isAllowedFrontendHost($originHost, $configuredHost)) {
-            $scheme = parse_url($origin, PHP_URL_SCHEME);
-            if (in_array($scheme, ['http', 'https'], true)) {
-                return rtrim($origin, '/') . '/login';
-            }
+        if (is_string($origin) && $this->isAllowedFrontendOrigin($origin)) {
+            return rtrim($origin, '/') . '/login';
         }
 
         return $configuredUrl . '/login';
     }
 
-    private function isAllowedFrontendHost(string $originHost, ?string $configuredHost): bool
+    private function isAllowedFrontendOrigin(string $origin): bool
     {
-        if (! is_string($configuredHost)) {
+        $parts = parse_url($origin);
+        if (! is_array($parts) || ! in_array($parts['scheme'] ?? '', ['http', 'https'], true) || empty($parts['host'])) {
             return false;
         }
 
-        $originHost = strtolower($originHost);
-        $configuredHost = strtolower($configuredHost);
+        if (! empty($parts['user']) || ! empty($parts['pass']) || ! empty($parts['query']) || ! empty($parts['fragment'])) {
+            return false;
+        }
 
-        return $originHost === $configuredHost
-            || $originHost === 'www.' . $configuredHost
-            || $configuredHost === 'www.' . $originHost;
+        $path = $parts['path'] ?? '';
+        if ($path !== '' && $path !== '/') {
+            return false;
+        }
+
+        $candidate = strtolower($parts['scheme']) . '://' . strtolower($parts['host']);
+        if (isset($parts['port'])) {
+            $candidate .= ':' . $parts['port'];
+        }
+
+        $allowedOrigins = array_merge(
+            (array) config('cors.allowed_origins', []),
+            [(string) config('services.frontend.url', '')]
+        );
+
+        foreach ($allowedOrigins as $allowedOrigin) {
+            if (rtrim(strtolower((string) $allowedOrigin), '/') === $candidate) {
+                return true;
+            }
+        }
+
+        foreach ((array) config('cors.allowed_origins_patterns', []) as $pattern) {
+            if (@preg_match($pattern, $candidate) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    private function redirectWithError(string $message, ?Request $request = null): RedirectResponse
+    private function googleRedirectUri(): string
     {
-        return redirect()->away($this->frontendLoginUrl($request) . '#google_error=' . rawurlencode($message));
+        $redirectUri = (string) config('services.google.redirect');
+        $redirectHost = strtolower((string) parse_url($redirectUri, PHP_URL_HOST));
+        $scheme = (string) parse_url($redirectUri, PHP_URL_SCHEME);
+
+        // The configured Railway frontend host is not the Laravel callback host.
+        // If OAuth is pointed at a configured frontend origin, use the backend URL.
+        if ($redirectHost !== '' && ! in_array($redirectHost, ['localhost', '127.0.0.1'], true)) {
+            if ($this->isAllowedFrontendOrigin($scheme . '://' . $redirectHost)) {
+                $backendUrl = rtrim((string) config('services.google.backend_url'), '/');
+                return $backendUrl . '/api/auth/google/callback';
+            }
+        }
+
+        return $redirectUri;
+    }
+
+    private function redirectWithError(string $message, ?string $frontendLoginUrl = null): RedirectResponse
+    {
+        return redirect()->away(($frontendLoginUrl ?? $this->frontendLoginUrl()) . '#google_error=' . rawurlencode($message));
     }
 
     private function stateCacheKey(string $state): string
