@@ -17,6 +17,71 @@ class GoogleAuthController extends Controller
     private const EXCHANGE_TTL_MINUTES = 5;
 
     /**
+     * Verify a Google Identity Services ID token and sign in an existing clinic user.
+     */
+    public function credential(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'credential' => ['required', 'string', 'max:8192'],
+        ]);
+
+        $clientId = (string) config('services.google.client_id');
+        if ($clientId === '') {
+            return response()->json(['message' => 'Google Sign-In is not configured.'], 503);
+        }
+
+        $tokenInfoResponse = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', [
+            'id_token' => $validated['credential'],
+        ]);
+
+        if (! $tokenInfoResponse->successful()) {
+            return response()->json(['message' => 'Google could not verify this sign-in. Please try again.'], 401);
+        }
+
+        $payload = $tokenInfoResponse->json();
+        $email = strtolower(trim((string) ($payload['email'] ?? '')));
+        $emailVerified = filter_var($payload['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $audience = (string) ($payload['aud'] ?? '');
+        $issuer = (string) ($payload['iss'] ?? '');
+        $expiresAt = (int) ($payload['exp'] ?? 0);
+
+        if (
+            $email === ''
+            || ! $emailVerified
+            || $audience !== $clientId
+            || ! in_array($issuer, ['https://accounts.google.com', 'accounts.google.com'], true)
+            || $expiresAt <= time()
+        ) {
+            return response()->json(['message' => 'Google account verification failed.'], 401);
+        }
+
+        $allowedEmails = array_values(array_filter(array_map(
+            static fn ($item) => strtolower(trim((string) $item)),
+            (array) config('services.google.allowed_emails', [])
+        )));
+
+        if ($allowedEmails !== [] && ! in_array($email, $allowedEmails, true)) {
+            return response()->json(['message' => 'This Google account is not authorized for TCC Clinic.'], 403);
+        }
+
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        if (! $user) {
+            return response()->json(['message' => 'This Google account is not authorized for TCC Clinic.'], 403);
+        }
+
+        return response()->json([
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+                'profile_picture' => $user->profile_picture,
+            ],
+            'token' => $user->createToken('auth_token')->plainTextToken,
+        ]);
+    }
+
+    /**
      * Redirect the user to Google's OAuth 2.0 consent screen.
      */
     public function redirect(Request $request): RedirectResponse
