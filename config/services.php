@@ -9,7 +9,7 @@ return [
     'google' => [
         // This public ID matches TCCCMS. Keep the environment override for other deployments,
         // but don't make Google credential sign-in fail when a host omits the variable.
-        'client_id' => env('GOOGLE_CLIENT_ID') ?: '531841172449-j4vblb6knpdr4sbvsoefsalfslijqtiq.apps.googleusercontent.com',
+        'client_id' => env('GOOGLE_CLIENT_ID') ?: '283591378243-grtr313s6igsi4vimcnb6buiqq0906bp.apps.googleusercontent.com',
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'backend_url' => env('GOOGLE_BACKEND_URL', 'https://api.tcc-clinic.cloud'),
         'redirect' => env('GOOGLE_REDIRECT_URI', env('APP_ENV') === 'production'
