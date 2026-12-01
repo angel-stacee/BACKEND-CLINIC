@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -64,21 +65,32 @@ class GoogleAuthController extends Controller
             return response()->json(['message' => 'This Google account is not authorized for TCC Clinic.'], 403);
         }
 
-        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
-        if (! $user) {
-            return response()->json(['message' => 'This Google account is not authorized for TCC Clinic.'], 403);
-        }
+        try {
+            $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+            if (! $user) {
+                return response()->json(['message' => 'This Google account is not authorized for TCC Clinic.'], 403);
+            }
 
-        return response()->json([
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'profile_picture' => $user->profile_picture,
-            ],
-            'token' => $user->createToken('auth_token')->plainTextToken,
-        ]);
+            return response()->json([
+                'user' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->role,
+                    'profile_picture' => $user->profile_picture,
+                ],
+                'token' => $user->createToken('auth_token')->plainTextToken,
+            ]);
+        } catch (QueryException $exception) {
+            Log::error('Google credential sign-in database operation failed.', [
+                'exception' => $exception,
+                'request_id' => $request->headers->get('X-Request-ID'),
+            ]);
+
+            return response()->json([
+                'message' => 'Authentication is temporarily unavailable. Please try again later.',
+            ], 503);
+        }
     }
 
     /**
