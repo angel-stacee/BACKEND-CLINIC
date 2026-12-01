@@ -7,11 +7,13 @@ return [
     ],
 
     'google' => [
-        'client_id' => env('GOOGLE_CLIENT_ID'),
+        // This public ID matches TCCCMS. Keep the environment override for other deployments,
+        // but don't make Google credential sign-in fail when a host omits the variable.
+        'client_id' => env('GOOGLE_CLIENT_ID') ?: '531841172449-j4vblb6knpdr4sbvsoefsalfslijqtiq.apps.googleusercontent.com',
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
-        'backend_url' => env('GOOGLE_BACKEND_URL', 'https://backend-clinic-production-f6503b5a.up.railway.app'),
+        'backend_url' => env('GOOGLE_BACKEND_URL', 'https://api.tcc-clinic.cloud'),
         'redirect' => env('GOOGLE_REDIRECT_URI', env('APP_ENV') === 'production'
-            ? 'https://backend-clinic-production-f6503b5a.up.railway.app/api/auth/google/callback'
+            ? 'https://api.tcc-clinic.cloud/api/auth/google/callback'
             : 'http://127.0.0.1:8000/api/auth/google/callback'),
         // Existing accounts only; this list never creates or elevates a user.
         'allowed_emails' => array_values(array_filter(array_map(
