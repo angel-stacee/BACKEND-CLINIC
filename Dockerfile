@@ -25,6 +25,9 @@ WORKDIR /var/www
 COPY . .
 
 RUN rm -f .env
+# Do not ship a locally generated Laravel config cache: Railway runtime
+# variables (including the password reset mail settings) must be loaded at boot.
+RUN rm -f bootstrap/cache/config.php
 
 RUN composer install --no-dev --optimize-autoloader --no-interaction
 
