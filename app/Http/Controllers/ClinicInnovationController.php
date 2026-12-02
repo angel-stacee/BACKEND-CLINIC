@@ -217,10 +217,11 @@ class ClinicInnovationController extends Controller
                     ->attachData($pngBinary, $filename, ['mime' => 'image/png']);
             });
         } catch (\Throwable $e) {
-            Log::warning('QR email delivery failed.', [
+            Log::error('QR email delivery failed.', [
                 'patient_type' => $type,
                 'patient_id' => $patient->id,
                 'exception' => $e::class,
+                'error' => $e->getMessage(),
             ]);
 
             return response()->json([
