@@ -26,6 +26,7 @@ return [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
+    // 🚨 HARDCODED RESEND KEY (Bypasses Railway variables)
     'resend' => [
         'key' => 're_your_actual_api_key_here',
     ],
