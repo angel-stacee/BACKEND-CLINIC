@@ -315,7 +315,6 @@ class AuthController extends Controller
                 'mailer'  => config('mail.default'),
                 'class'   => get_class($e),
                 'message' => $e->getMessage(),
-                'trace'   => $e->getTraceAsString(),
             ]);
 
             return response()->json([

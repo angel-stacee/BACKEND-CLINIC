@@ -12,6 +12,15 @@ class PasswordResetEmailSender
     {
         $mailer = (string) config('mail.default', '');
 
+        $fromAddress = trim((string) config('mail.from.address', ''));
+        if (! filter_var($fromAddress, FILTER_VALIDATE_EMAIL)) {
+            $fromAddress = trim((string) config('mail.mailers.smtp.username', ''));
+        }
+
+        if (! filter_var($fromAddress, FILTER_VALIDATE_EMAIL)) {
+            throw new RuntimeException('A valid MAIL_FROM_ADDRESS or SMTP MAIL_USERNAME is required.');
+        }
+
         if (! in_array($mailer, ['resend', 'resend_api'], true)) {
             \Illuminate\Support\Facades\Mail::to($user->email, $user->name)
                 ->send(new \App\Mail\PasswordResetOtp($user->name, $otp));
@@ -20,7 +29,6 @@ class PasswordResetEmailSender
         }
 
         $apiKey = (string) config('services.resend.key', '');
-        $fromAddress = (string) config('mail.from.address', '');
         $fromName = str_replace(["\r", "\n"], '', (string) config('mail.from.name', 'TCC Clinic'));
 
         if ($apiKey === '') {
@@ -28,10 +36,6 @@ class PasswordResetEmailSender
                 'Resend API key is not configured for active mailer "%s". Set RESEND_KEY/RESEND_API_KEY, OR switch MAIL_MAILER=smtp.',
                 $mailer
             ));
-        }
-
-        if ($fromAddress === '' || ! filter_var($fromAddress, FILTER_VALIDATE_EMAIL)) {
-            throw new RuntimeException('A valid MAIL_FROM_ADDRESS is not configured.');
         }
 
         $html = view('emails.password-reset-otp', [
