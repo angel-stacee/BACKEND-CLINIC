@@ -310,8 +310,10 @@ class AuthController extends Controller
             DB::table('password_reset_tokens')->where('email', $email)->delete();
             Log::error('Password reset email delivery failed.', [
                 'user_id' => $user->id,
-                'exception' => $e::class,
-                'error' => $e->getMessage(),
+                'mailer'  => config('mail.default'),
+                'class'   => get_class($e),
+                'message' => $e->getMessage(),
+                'trace'   => $e->getTraceAsString(),
             ]);
 
             return response()->json([
