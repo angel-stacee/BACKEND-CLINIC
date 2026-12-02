@@ -112,7 +112,9 @@ class AuthController extends Controller
             ]);
         } catch (QueryException $exception) {
             Log::error('Login endpoint database operation failed.', [
-                'exception' => $exception,
+                'sql_state' => $exception->errorInfo[0] ?? null,
+                'driver_code' => $exception->errorInfo[1] ?? null,
+                'database_error' => $exception->errorInfo[2] ?? $exception->getMessage(),
                 'request_id' => $request->headers->get('X-Request-ID'),
             ]);
 
