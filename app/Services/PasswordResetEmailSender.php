@@ -10,32 +10,15 @@ class PasswordResetEmailSender
 {
     public function send(User $user, string $otp): void
     {
-        $mailer = (string) config('mail.default', '');
-
-        $fromAddress = trim((string) config('mail.from.address', ''));
-        if (! filter_var($fromAddress, FILTER_VALIDATE_EMAIL)) {
-            $fromAddress = trim((string) config('mail.mailers.smtp.username', ''));
-        }
-
-        if (! filter_var($fromAddress, FILTER_VALIDATE_EMAIL)) {
-            throw new RuntimeException('A valid MAIL_FROM_ADDRESS or SMTP MAIL_USERNAME is required.');
-        }
-
-        if (! in_array($mailer, ['resend', 'resend_api'], true)) {
-            \Illuminate\Support\Facades\Mail::to($user->email, $user->name)
-                ->send(new \App\Mail\PasswordResetOtp($user->name, $otp));
-
-            return;
-        }
-
-        $apiKey = (string) config('services.resend.key', '');
-        $fromName = str_replace(["\r", "\n"], '', (string) config('mail.from.name', 'TCC Clinic'));
+        // 1. HARDCODE THE RESEND KEY HERE
+        $apiKey = 're_your_actual_api_key_here'; 
+        
+        // 2. HARDCODE THE FROM ADDRESS (Must be onboarding@resend.dev until your domain is verified)
+        $fromAddress = 'onboarding@resend.dev'; 
+        $fromName = 'TCC Clinic';
 
         if ($apiKey === '') {
-            throw new RuntimeException(sprintf(
-                'Resend API key is not configured for active mailer "%s". Set RESEND_KEY/RESEND_API_KEY, OR switch MAIL_MAILER=smtp.',
-                $mailer
-            ));
+            throw new RuntimeException('Resend API key is missing.');
         }
 
         $html = view('emails.password-reset-otp', [
@@ -43,6 +26,7 @@ class PasswordResetEmailSender
             'otp' => $otp,
         ])->render();
 
+        // 3. SEND DIRECTLY VIA RESEND API (Bypassing Laravel Mail completely)
         $response = Http::acceptJson()
             ->asJson()
             ->withToken($apiKey)
