@@ -18,7 +18,10 @@ return [
         // Existing accounts only; this list never creates or elevates a user.
         'allowed_emails' => array_values(array_filter(array_map(
             'trim',
-            explode(',', (string) env('GOOGLE_ALLOWED_EMAILS', ''))
+            explode(',', (string) env(
+                'GOOGLE_ALLOWED_EMAILS',
+                'admin.clinic.edu@gmail.com,staff.clinic.edu@gmail.com,romytadlas09@gmail.com,celjeeann@gmail.com,tabligan.angelstacee@gmail.com,ralphsabandal02@gmail.com,abocjoan07@gmail.com'
+            ))
         ))),
     ],
 
@@ -33,6 +36,14 @@ return [
 
     'brevo' => [
         'key' => env('BREVO_API_KEY'),
+    ],
+
+    'password_reset' => [
+        'primary_email' => strtolower(trim((string) env('PASSWORD_RESET_PRIMARY_EMAIL', ''))),
+        'additional_recipients' => array_values(array_unique(array_filter(
+            array_map('trim', explode(',', (string) env('PASSWORD_RESET_ADDITIONAL_RECIPIENTS', ''))),
+            static fn (string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+        ))),
     ],
 
     'textbee' => [
