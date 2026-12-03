@@ -10,15 +10,15 @@ class PasswordResetEmailSender
 {
     public function send(User $user, string $otp): void
     {
-        // 1. HARDCODE THE RESEND KEY HERE
-        $apiKey = 're_your_actual_api_key_here'; 
+        // ✅ FIXED: Read securely from Railway environment variables
+        $apiKey = config('services.resend.key');
         
-        // 2. HARDCODE THE FROM ADDRESS (Must be onboarding@resend.dev until your domain is verified)
-        $fromAddress = 'onboarding@resend.dev'; 
-        $fromName = 'TCC Clinic';
+        // ✅ FIXED: Read from env, with a safe fallback
+        $fromAddress = env('MAIL_FROM_ADDRESS', 'onboarding@resend.dev');
+        $fromName = env('MAIL_FROM_NAME', 'TCC Clinic');
 
-        if ($apiKey === '') {
-            throw new RuntimeException('Resend API key is missing.');
+        if (empty($apiKey) || !str_starts_with($apiKey, 're_')) {
+            throw new RuntimeException('Resend API key is missing or invalid. Check your Railway variables.');
         }
 
         $html = view('emails.password-reset-otp', [
@@ -26,7 +26,6 @@ class PasswordResetEmailSender
             'otp' => $otp,
         ])->render();
 
-        // 3. SEND DIRECTLY VIA RESEND API (Bypassing Laravel Mail completely)
         $response = Http::acceptJson()
             ->asJson()
             ->withToken($apiKey)
