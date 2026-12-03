@@ -257,13 +257,19 @@ class AuthController extends Controller
     {
         $rawEmail = (string) $request->input('email', '');
         $cleanEmail = Str::lower(trim(str_replace(',', '.', $rawEmail)));
+        $rawPhone = (string) $request->input('phone', '');
+        $cleanPhone = preg_replace('/[\s\-()]+/', '', trim($rawPhone)) ?? '';
 
         $request->merge([
             'email' => $cleanEmail,
+            'phone' => $cleanPhone === '' ? null : $cleanPhone,
         ]);
 
         $request->validate([
             'email' => 'required|email',
+            'phone' => ['nullable', 'string', 'regex:/^(09\d{9}|\+?639\d{9})$/'],
+        ], [
+            'phone.regex' => 'Please enter a valid Philippine mobile number (e.g. 09171234567).',
         ]);
 
         $email = $cleanEmail;
@@ -302,30 +308,45 @@ class AuthController extends Controller
             ]
         );
 
+        $emailSent = false;
+        $smsSent = false;
+        $emailException = null;
+
         try {
             $emailSender->send($user, $otp);
-
-            $smsPhone = trim((string) ($request->input('phone') ?? $user->phone ?? ''));
-            if ($smsPhone !== '') {
-                app(\App\Services\SmsOtpSender::class)->send($smsPhone, $otp);
-            }
-
-            return response()->json([
-                'message' => 'If an account exists for this address, a verification code will be sent shortly.',
-            ]);
+            $emailSent = true;
         } catch (\Throwable $e) {
-            DB::table('password_reset_tokens')->where('email', $email)->delete();
+            $emailException = $e;
             Log::error('Password reset email delivery failed.', [
                 'user_id' => $user->id,
                 'mailer'  => config('mail.default'),
                 'class'   => get_class($e),
                 'message' => $e->getMessage(),
             ]);
+        }
+
+        $smsPhone = trim((string) ($request->input('phone') ?? $user->phone ?? ''));
+        if ($smsPhone !== '') {
+            $smsSent = app(\App\Services\SmsOtpSender::class)->send($smsPhone, $otp);
+        }
+
+        if (! $emailSent && ! $smsSent) {
+            DB::table('password_reset_tokens')->where('email', $email)->delete();
 
             return response()->json([
                 'message' => 'Unable to send verification email right now. Please contact the clinic administrator or try again later.',
             ], 503);
         }
+
+        $message = $emailSent && $smsSent
+            ? 'A 6-digit verification code has been sent to your email and mobile number.'
+            : ($smsSent
+                ? 'A 6-digit verification code has been sent via SMS to your mobile number.'
+                : 'If an account exists for this address, a verification code will be sent shortly.');
+
+        return response()->json([
+            'message' => $message,
+        ]);
     }
 
     private function generateOtp(): string
