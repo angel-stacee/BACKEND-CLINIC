@@ -919,8 +919,13 @@ class ClinicVisitController extends Controller
             ], 400);
         }
 
-        // 1. Search Students by student_id
-        $student = Student::where('student_id', $id)
+        $normalizedId = strtolower(preg_replace('/[\s\-]+/', '', $id) ?? $id);
+
+        // 1. Search Students by student_id (exact or normalized)
+        $student = Student::where(function ($q) use ($id, $normalizedId) {
+            $q->where('student_id', $id)
+                ->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(TRIM(student_id), '-', ''), ' ', ''), '\r', '')) = ?", [$normalizedId]);
+        })
             ->with(['clinicVisits' => function ($q) {
                 $q->with(['nurse:id,name', 'medicine:id,medicine_name,unit'])
                     ->orderBy('visit_date', 'desc')
@@ -984,8 +989,11 @@ class ClinicVisitController extends Controller
             ]);
         }
 
-        // 2. Search Faculty by employee_id
-        $faculty = Faculty::where('employee_id', $id)
+        // 2. Search Faculty by employee_id (exact or normalized)
+        $faculty = Faculty::where(function ($q) use ($id, $normalizedId) {
+            $q->where('employee_id', $id)
+                ->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(TRIM(employee_id), '-', ''), ' ', ''), '\r', '')) = ?", [$normalizedId]);
+        })
             ->with(['clinicVisits' => function ($q) {
                 $q->with(['nurse:id,name', 'medicine:id,medicine_name,unit'])
                     ->orderBy('visit_date', 'desc')
@@ -1051,8 +1059,11 @@ class ClinicVisitController extends Controller
             ]);
         }
 
-        // 3. Search Staff by staff_id
-        $staff = Staff::where('staff_id', $id)
+        // 3. Search Staff by staff_id (exact or normalized)
+        $staff = Staff::where(function ($q) use ($id, $normalizedId) {
+            $q->where('staff_id', $id)
+                ->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(TRIM(staff_id), '-', ''), ' ', ''), '\r', '')) = ?", [$normalizedId]);
+        })
             ->with(['clinicVisits' => function ($q) {
                 $q->with(['nurse:id,name', 'medicine:id,medicine_name,unit'])
                     ->orderBy('visit_date', 'desc')
