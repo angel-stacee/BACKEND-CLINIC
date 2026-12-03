@@ -43,20 +43,23 @@ class ClinicInnovationController extends Controller
         $patient = null;
         $type = null;
 
-        // 0. Opaque database qr_token (zero PII) — student, faculty, staff
-        if ($s = Student::where('qr_token', $code)->first()) {
+        $normalizedCode = preg_replace('/[\s\-]+/', '', $code) ?? $code;
+        $lowerCode = strtolower($code);
+
+        // 0. Opaque database qr_token (zero PII) — student, faculty, staff (case-insensitive & trimmed)
+        if ($s = Student::where('qr_token', $code)->orWhereRaw('LOWER(TRIM(qr_token)) = ?', [$lowerCode])->first()) {
             $patient = $s;
             $type = 'student';
-        } elseif ($f = Faculty::where('qr_token', $code)->first()) {
+        } elseif ($f = Faculty::where('qr_token', $code)->orWhereRaw('LOWER(TRIM(qr_token)) = ?', [$lowerCode])->first()) {
             $patient = $f;
             $type = 'faculty';
-        } elseif ($st = Staff::where('qr_token', $code)->first()) {
+        } elseif ($st = Staff::where('qr_token', $code)->orWhereRaw('LOWER(TRIM(qr_token)) = ?', [$lowerCode])->first()) {
             $patient = $st;
             $type = 'staff';
         }
 
         // 1. Signed token format: TCMS1:<type>:<id>:<sig>
-        if (! $patient && str_starts_with($code, 'TCMS1:')) {
+        if (! $patient && str_starts_with(strtoupper($code), 'TCMS1:')) {
             $parts = explode(':', $code);
             if (count($parts) === 4) {
                 [, $t, $pid, $sig] = $parts;
@@ -75,15 +78,25 @@ class ClinicInnovationController extends Controller
             }
         }
 
-        // 2. Fallback: raw institutional ID (student_id, employee_id, staff_id)
+        // 2. Fallback: raw institutional ID (student_id, employee_id, staff_id), tolerant of spaces/dashes/case
         if (! $patient) {
-            if ($s = Student::where('student_id', $code)->first()) {
+            $lowerNormalized = strtolower($normalizedCode);
+            if ($s = Student::where('student_id', $code)
+                ->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(TRIM(student_id), '-', ''), ' ', ''), '\r', '')) = ?", [$lowerNormalized])
+                ->first()
+            ) {
                 $patient = $s;
                 $type = 'student';
-            } elseif ($f = Faculty::where('employee_id', $code)->first()) {
+            } elseif ($f = Faculty::where('employee_id', $code)
+                ->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(TRIM(employee_id), '-', ''), ' ', ''), '\r', '')) = ?", [$lowerNormalized])
+                ->first()
+            ) {
                 $patient = $f;
                 $type = 'faculty';
-            } elseif ($st = Staff::where('staff_id', $code)->first()) {
+            } elseif ($st = Staff::where('staff_id', $code)
+                ->orWhereRaw("LOWER(REPLACE(REPLACE(REPLACE(TRIM(staff_id), '-', ''), ' ', ''), '\r', '')) = ?", [$lowerNormalized])
+                ->first()
+            ) {
                 $patient = $st;
                 $type = 'staff';
             }
