@@ -28,7 +28,7 @@ return [
 
     // ✅ FIXED: Now reads securely from your Railway environment variables
     'resend' => [
-        'key' => env('RESEND_API_KEY'),
+        'key' => env('RESEND_API_KEY') ?: env('RESEND_KEY'),
     ],
 
     'ses' => [

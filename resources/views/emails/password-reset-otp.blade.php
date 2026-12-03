@@ -80,7 +80,7 @@
                             <table width="100%" cellpadding="0" cellspacing="0" border="0">
                                 <tr>
                                     <td align="center">
-                                        <a href="{{ env('FRONTEND_URL', 'https://tcc-clinic.cloud') }}/reset-password?email={{ urlencode($user->email ?? '') }}" style="display: inline-block; background-color: #6b21a8; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: bold; padding: 14px 30px; border-radius: 8px; margin-bottom: 30px;">
+                                        <a href="{{ rtrim((string) config('services.frontend.url', 'https://tcc-clinic.cloud'), '/') }}/login?email={{ urlencode($user->email ?? '') }}" style="display: inline-block; background-color: #6b21a8; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: bold; padding: 14px 30px; border-radius: 8px; margin-bottom: 30px;">
                                             Verify & Set New Password →
                                         </a>
                                     </td>

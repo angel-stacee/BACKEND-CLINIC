@@ -14,7 +14,7 @@ return [
      
       
 
-    'default' => 'resend',
+    'default' => env('MAIL_MAILER', 'smtp'),
 
       
                                                                                
