@@ -18,9 +18,11 @@ class PasswordResetEmailSender
             throw new RuntimeException('Resend API key is missing or invalid.');
         }
 
+        // ✅ Dito natin idinagdag ang 'user' => $user para gumana ang button sa template
         $html = view('emails.password-reset-otp', [
             'name' => $user->name,
             'otp' => $otp,
+            'user' => $user, 
         ])->render();
 
         $response = Http::acceptJson()
