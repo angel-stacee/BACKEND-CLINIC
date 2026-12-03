@@ -105,11 +105,19 @@ class GoogleAuthController extends Controller
             return $this->redirectWithError('Google Sign-In is not configured.', $this->frontendLoginUrl($request));
         }
 
-        $state = Str::random(40);
         $frontendUrl = $this->frontendLoginUrl($request);
-        Cache::put($this->stateCacheKey($state), [
+        $state = $this->encodeSignedPayload([
             'frontend_url' => $frontendUrl,
-        ], now()->addMinutes(self::STATE_TTL_MINUTES));
+            'nonce' => Str::random(24),
+            'exp' => now()->addMinutes(self::STATE_TTL_MINUTES)->timestamp,
+        ]);
+        try {
+            Cache::put($this->stateCacheKey($state), [
+                'frontend_url' => $frontendUrl,
+            ], now()->addMinutes(self::STATE_TTL_MINUTES));
+        } catch (\Throwable) {
+            // Signed state token still verifies CSRF and expiry even if cache is unavailable.
+        }
 
         $query = http_build_query([
             'client_id' => $clientId,
@@ -130,7 +138,20 @@ class GoogleAuthController extends Controller
     {
         $state = (string) $request->query('state', '');
         $code = (string) $request->query('code', '');
-        $stateData = $state !== '' ? Cache::pull($this->stateCacheKey($state)) : null;
+        $stateData = null;
+        if ($state !== '') {
+            try {
+                $stateData = Cache::pull($this->stateCacheKey($state));
+            } catch (\Throwable) {
+                $stateData = null;
+            }
+            if (! is_array($stateData)) {
+                $decoded = $this->decodeSignedPayload($state);
+                if (is_array($decoded) && isset($decoded['frontend_url'])) {
+                    $stateData = ['frontend_url' => (string) $decoded['frontend_url']];
+                }
+            }
+        }
         $frontendLoginUrl = is_array($stateData)
             ? (string) ($stateData['frontend_url'] ?? $this->frontendLoginUrl())
             : $this->frontendLoginUrl();
@@ -222,8 +243,16 @@ class GoogleAuthController extends Controller
             return $this->redirectWithError('This Google account is not authorized for TCC Clinic.', $frontendLoginUrl);
         }
 
-        $exchangeCode = Str::random(48);
-        Cache::put($this->exchangeCacheKey($exchangeCode), $user->id, now()->addMinutes(self::EXCHANGE_TTL_MINUTES));
+        $exchangeCode = $this->encodeSignedPayload([
+            'user_id' => $user->id,
+            'nonce' => Str::random(24),
+            'exp' => now()->addMinutes(self::EXCHANGE_TTL_MINUTES)->timestamp,
+        ]);
+        try {
+            Cache::put($this->exchangeCacheKey($exchangeCode), $user->id, now()->addMinutes(self::EXCHANGE_TTL_MINUTES));
+        } catch (\Throwable) {
+            // Signed exchange token still verifies user_id and expiry even if cache is unavailable.
+        }
 
         return redirect()->away($frontendLoginUrl . '#google_auth=' . rawurlencode($exchangeCode));
     }
@@ -237,7 +266,35 @@ class GoogleAuthController extends Controller
             'code' => ['required', 'string'],
         ]);
 
-        $userId = Cache::pull($this->exchangeCacheKey($validated['code']));
+        $replayKey = 'google_oauth_used:' . hash('sha256', $validated['code']);
+        $userId = null;
+        try {
+            $userId = Cache::pull($this->exchangeCacheKey($validated['code']));
+        } catch (\Throwable) {
+            $userId = null;
+        }
+
+        if ($userId) {
+            try {
+                Cache::put($replayKey, true, now()->addMinutes(self::EXCHANGE_TTL_MINUTES));
+            } catch (\Throwable) {
+                // Best-effort replay tracking.
+            }
+        } else {
+            $decoded = $this->decodeSignedPayload($validated['code']);
+            if (is_array($decoded) && ! empty($decoded['user_id'])) {
+                try {
+                    if (! Cache::add($replayKey, true, now()->addMinutes(self::EXCHANGE_TTL_MINUTES))) {
+                        $decoded = null;
+                    }
+                } catch (\Throwable) {
+                    // Proceed with short-lived signed payload if cache is unavailable.
+                }
+                if (is_array($decoded)) {
+                    $userId = (int) $decoded['user_id'];
+                }
+            }
+        }
 
         if (! $userId) {
             return response()->json([
@@ -345,11 +402,52 @@ class GoogleAuthController extends Controller
 
     private function stateCacheKey(string $state): string
     {
-        return 'google_oauth_state:' . $state;
+        return 'google_oauth_state:' . hash('sha256', $state);
     }
 
     private function exchangeCacheKey(string $code): string
     {
-        return 'google_oauth_exchange:' . $code;
+        return 'google_oauth_exchange:' . hash('sha256', $code);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function encodeSignedPayload(array $payload): string
+    {
+        $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
+        $encoded = rtrim(strtr(base64_encode((string) $json), '+/', '-_'), '=');
+        $sig = hash_hmac('sha256', $encoded, (string) config('app.key'));
+
+        return $encoded . '.' . $sig;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function decodeSignedPayload(string $token): ?array
+    {
+        $parts = explode('.', $token, 2);
+        if (count($parts) !== 2) {
+            return null;
+        }
+
+        [$encoded, $sig] = $parts;
+        $expected = hash_hmac('sha256', $encoded, (string) config('app.key'));
+        if (! hash_equals($expected, $sig)) {
+            return null;
+        }
+
+        $json = base64_decode(strtr($encoded, '-_', '+/'), true);
+        if ($json === false) {
+            return null;
+        }
+
+        $data = json_decode($json, true);
+        if (! is_array($data) || (int) ($data['exp'] ?? 0) <= time()) {
+            return null;
+        }
+
+        return $data;
     }
 }
