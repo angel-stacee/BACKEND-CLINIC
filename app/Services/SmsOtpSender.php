@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -12,8 +13,16 @@ class SmsOtpSender
         $apiKey = (string) config('services.textbee.api_key', '');
         $deviceId = (string) config('services.textbee.device_id', '');
 
-        if ($apiKey === '' || $deviceId === '') {
+        if ($apiKey === '') {
             return false;
+        }
+
+        if ($deviceId === '') {
+            $deviceId = $this->resolveDefaultDeviceId($apiKey);
+            if ($deviceId === '') {
+                Log::warning('SMS OTP skipped: no TextBee device registered for this API key.');
+                return false;
+            }
         }
 
         $normalized = preg_replace('/\D+/', '', $phone) ?? '';
@@ -55,5 +64,43 @@ class SmsOtpSender
 
             return false;
         }
+    }
+
+    private function resolveDefaultDeviceId(string $apiKey): string
+    {
+        $cacheKey = 'textbee_default_device_' . substr(hash('sha256', $apiKey), 0, 12);
+        $cached = Cache::get($cacheKey);
+        if (is_string($cached) && $cached !== '') {
+            return $cached;
+        }
+
+        try {
+            $response = Http::acceptJson()
+                ->withHeaders(['x-api-key' => $apiKey])
+                ->connectTimeout(5)
+                ->timeout(10)
+                ->get('https://api.textbee.dev/api/v1/gateway/devices');
+
+            if ($response->failed()) {
+                return '';
+            }
+
+            $devices = $response->json('data', []);
+            if (! is_array($devices) || $devices === []) {
+                return '';
+            }
+
+            foreach ($devices as $device) {
+                $id = (string) ($device['_id'] ?? $device['id'] ?? '');
+                if ($id !== '' && ($device['enabled'] ?? true)) {
+                    Cache::put($cacheKey, $id, now()->addMinutes(10));
+                    return $id;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Failed to resolve TextBee device ID.', ['error' => $e->getMessage()]);
+        }
+
+        return '';
     }
 }
