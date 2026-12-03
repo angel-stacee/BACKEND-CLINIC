@@ -12,6 +12,7 @@ class PasswordResetEmailSender
     public function send(User $user, string $otp): void
     {
         $mailer = (string) config('mail.default', '');
+        $brevoKey = (string) config('services.brevo.key', '');
         $apiKey = (string) config('services.resend.key', '');
         $fromAddress = (string) config('mail.from.address', '');
         $fromName = str_replace(["\r", "\n"], '', (string) config('mail.from.name', 'TCC Clinic'));
@@ -21,6 +22,34 @@ class PasswordResetEmailSender
             'otp' => $otp,
             'user' => $user,
         ])->render();
+
+        if ($brevoKey !== '' && ($mailer === 'brevo' || app()->environment('production'))) {
+            $senderEmail = filter_var($fromAddress, FILTER_VALIDATE_EMAIL)
+                ? $fromAddress
+                : (string) config('mail.mailers.smtp.username', 'admin.clinic.edu@gmail.com');
+
+            $response = Http::acceptJson()
+                ->asJson()
+                ->withHeaders(['api-key' => $brevoKey])
+                ->connectTimeout(5)
+                ->timeout(15)
+                ->post('https://api.brevo.com/v3/smtp/email', [
+                    'sender' => ['name' => $fromName, 'email' => $senderEmail],
+                    'to' => [['email' => $user->email, 'name' => $user->name]],
+                    'subject' => 'Your TCC Clinic password reset code',
+                    'htmlContent' => $html,
+                ]);
+
+            if ($response->failed()) {
+                throw new RuntimeException(sprintf(
+                    'Brevo API returned HTTP %d: %s',
+                    $response->status(),
+                    $response->body()
+                ));
+            }
+
+            return;
+        }
 
         $useResend = in_array($mailer, ['resend', 'resend_api'], true)
             || (app()->environment('production') && $apiKey !== '');

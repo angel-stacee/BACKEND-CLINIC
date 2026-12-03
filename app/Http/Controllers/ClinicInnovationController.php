@@ -183,7 +183,58 @@ class ClinicInnovationController extends Controller
         $logoPath = public_path('images/tcc-logo.png');
 
         try {
-            Mail::send([], [], function ($message) use ($validated, $fullName, $pngBinary, $filename, $logoPath, $safeName, $safeId, $safeRole, $safeToken) {
+            $brevoKey = (string) config('services.brevo.key', '');
+            if ($brevoKey !== '' && (config('mail.default') === 'brevo' || app()->environment('production'))) {
+                $fromAddress = (string) config('mail.from.address', '');
+                $senderEmail = filter_var($fromAddress, FILTER_VALIDATE_EMAIL)
+                    ? $fromAddress
+                    : (string) config('mail.mailers.smtp.username', 'admin.clinic.edu@gmail.com');
+                $fromName = str_replace(["\r", "\n"], '', (string) config('mail.from.name', 'TCC Clinic'));
+
+                $html = <<<HTML
+                <div style="font-family: system-ui, -apple-system, sans-serif; max-width: 520px; margin: 0 auto; border: 1px solid #e8dfd4; border-radius: 12px; overflow: hidden; background: #ffffff;">
+                    <div style="background: #70091f; color: #ffffff; padding: 20px 24px; text-align: center;">
+                        <h2 style="margin: 0; font-size: 18px;">TCC CLINIC MANAGEMENT SYSTEM</h2>
+                        <p style="margin: 4px 0 0; font-size: 12px; opacity: 0.9;">Tagoloan Community College Health Services</p>
+                    </div>
+                    <div style="padding: 24px; color: #1c1917;">
+                        <p style="margin: 0 0 12px; font-size: 14px;">Hello <strong>{$safeName}</strong>,</p>
+                        <p style="margin: 0 0 16px; font-size: 13px; color: #57534e; line-height: 1.5;">
+                            Attached is your personal <strong>TCC Clinic QR Identification</strong> ({$safeRole} ID: <strong>{$safeId}</strong>).
+                            Present this QR code to the clinic nurse during your visit for fast check-in.
+                        </p>
+                        <div style="background: #fcfaf6; border: 1px solid #e8dfd4; border-radius: 8px; padding: 12px 16px; font-size: 12px; color: #57534e;">
+                            <div><strong>Token:</strong> <span style="font-family: monospace;">{$safeToken}</span></div>
+                            <div style="margin-top: 4px; font-size: 11px; color: #15803d;">This QR code contains no personal or medical information.</div>
+                        </div>
+                    </div>
+                </div>
+                HTML;
+
+                $brevoResponse = \Illuminate\Support\Facades\Http::acceptJson()
+                    ->asJson()
+                    ->withHeaders(['api-key' => $brevoKey])
+                    ->connectTimeout(5)
+                    ->timeout(15)
+                    ->post('https://api.brevo.com/v3/smtp/email', [
+                        'sender' => ['name' => $fromName, 'email' => $senderEmail],
+                        'to' => [['email' => $validated['email'], 'name' => $fullName]],
+                        'subject' => 'Your TCC Clinic QR Identification',
+                        'htmlContent' => $html,
+                        'attachment' => [
+                            ['name' => $filename, 'content' => base64_encode($pngBinary)],
+                        ],
+                    ]);
+
+                if ($brevoResponse->failed()) {
+                    throw new \RuntimeException(sprintf(
+                        'Brevo API returned HTTP %d: %s',
+                        $brevoResponse->status(),
+                        $brevoResponse->body()
+                    ));
+                }
+            } else {
+                Mail::send([], [], function ($message) use ($validated, $fullName, $pngBinary, $filename, $logoPath, $safeName, $safeId, $safeRole, $safeToken) {
                 $logoImgTag = '';
                 if (is_file($logoPath)) {
                     $logoCid = $message->embed($logoPath);
@@ -215,7 +266,8 @@ class ClinicInnovationController extends Controller
                     ->subject('Your TCC Clinic QR Identification')
                     ->html($html)
                     ->attachData($pngBinary, $filename, ['mime' => 'image/png']);
-            });
+                });
+            }
         } catch (\Throwable $e) {
             Log::error('QR email delivery failed.', [
                 'patient_type' => $type,
