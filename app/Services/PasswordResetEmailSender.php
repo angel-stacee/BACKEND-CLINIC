@@ -12,6 +12,7 @@ class PasswordResetEmailSender
     public function send(User $user, string $otp): void
     {
         $mailer = (string) config('mail.default', '');
+        $apiKey = (string) config('services.resend.key', '');
         $fromAddress = (string) config('mail.from.address', '');
         $fromName = str_replace(["\r", "\n"], '', (string) config('mail.from.name', 'TCC Clinic'));
 
@@ -21,7 +22,10 @@ class PasswordResetEmailSender
             'user' => $user,
         ])->render();
 
-        if (! in_array($mailer, ['resend', 'resend_api'], true)) {
+        $useResend = in_array($mailer, ['resend', 'resend_api'], true)
+            || (app()->environment('production') && $apiKey !== '');
+
+        if (! $useResend) {
             Mail::html($html, function ($message) use ($user, $fromAddress, $fromName): void {
                 $message
                     ->to($user->email, $user->name)
@@ -31,8 +35,6 @@ class PasswordResetEmailSender
 
             return;
         }
-
-        $apiKey = (string) config('services.resend.key', '');
 
         if ($apiKey === '') {
             throw new RuntimeException(sprintf(
