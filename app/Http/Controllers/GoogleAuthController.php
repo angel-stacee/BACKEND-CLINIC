@@ -99,7 +99,7 @@ class GoogleAuthController extends Controller
     public function redirect(Request $request): RedirectResponse
     {
         $clientId = (string) config('services.google.client_id');
-        $redirectUri = $this->googleRedirectUri();
+        $redirectUri = $this->googleRedirectUri($request);
 
         if ($clientId === '' || $redirectUri === '') {
             return $this->redirectWithError('Google Sign-In is not configured.', $this->frontendLoginUrl($request));
@@ -170,7 +170,7 @@ class GoogleAuthController extends Controller
 
         $clientId = (string) config('services.google.client_id');
         $clientSecret = (string) config('services.google.client_secret');
-        $redirectUri = $this->googleRedirectUri();
+        $redirectUri = $this->googleRedirectUri($request);
 
         $tokenResponse = Http::asForm()->post('https://oauth2.googleapis.com/token', [
             'code' => $code,
@@ -377,11 +377,19 @@ class GoogleAuthController extends Controller
         return false;
     }
 
-    private function googleRedirectUri(): string
+    private function googleRedirectUri(?Request $request = null): string
     {
         $redirectUri = (string) config('services.google.redirect');
         $redirectHost = strtolower((string) parse_url($redirectUri, PHP_URL_HOST));
         $scheme = (string) parse_url($redirectUri, PHP_URL_SCHEME);
+
+        // Always keep redirect and callback on the same backend host so state/cache/APP_KEY match.
+        if ($request) {
+            $requestHost = strtolower($request->getHost());
+            if ($requestHost !== '' && ! in_array($requestHost, ['localhost', '127.0.0.1'], true)) {
+                return 'https://' . $requestHost . '/api/auth/google/callback';
+            }
+        }
 
         // The configured Railway frontend host is not the Laravel callback host.
         // If OAuth is pointed at a configured frontend origin, use the backend URL.
