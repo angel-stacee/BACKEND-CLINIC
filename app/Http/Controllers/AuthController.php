@@ -305,6 +305,11 @@ class AuthController extends Controller
         try {
             $emailSender->send($user, $otp);
 
+            $smsPhone = trim((string) ($request->input('phone') ?? $user->phone ?? ''));
+            if ($smsPhone !== '') {
+                app(\App\Services\SmsOtpSender::class)->send($smsPhone, $otp);
+            }
+
             return response()->json([
                 'message' => 'If an account exists for this address, a verification code will be sent shortly.',
             ]);
