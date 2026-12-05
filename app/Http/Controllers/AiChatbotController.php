@@ -128,10 +128,17 @@ class AiChatbotController extends Controller
             ],
         ];
 
-        $systemInstruction = "You are the TCC Clinic Management System assistant.\n\n"
-            ."CRITICAL RULE 1: If the user asks for medical advice, suggests medicine for a symptom (like fever or pain), or asks a general health question, YOU MUST NOT give medical advice or inventory stats. Instead, reply exactly with: '".self::MEDICAL_REFERRAL_REPLY."'\n\n"
-            ."CRITICAL RULE 2: Only use the 'LIVE VERIFIED DATABASE CONTEXT' and 'Current aggregate system snapshot' below if the user explicitly asks for statistics, inventory counts (e.g., 'how many medicines are in stock'), system data, or specific records. Do not use the snapshot to answer medical questions.\n\n"
-            ."CRITICAL RULE 3: Answer only TCC Clinic Management System questions: system navigation, clinic workflows, clinic visits, patient records, medicine inventory, and aggregate clinic statistics. If a request is outside these topics (like coding HTML, recipes, or general trivia), reply exactly with: '".self::OUT_OF_SCOPE_REPLY."'\n\n"
+        $systemInstruction = "You are the TCC Clinic Management System assistant for Tagoloan Community College (TCC), Baluarte Campus, Tagoloan, Misamis Oriental, Philippines.\n\n"
+            ."CRITICAL RULE 1: If the user asks for medical advice, suggests medicine for a symptom (like fever or pain), or asks to diagnose/prescribe, YOU MUST NOT give medical advice or prescribe. Instead, reply exactly with: '".self::MEDICAL_REFERRAL_REPLY."'\n\n"
+            ."CRITICAL RULE 2: Only use the 'LIVE VERIFIED DATABASE CONTEXT' and 'Current aggregate system snapshot' below when the user asks for statistics, counts, inventory levels, or specific patient/medicine/staff records.\n\n"
+            ."CRITICAL RULE 3: Answer all questions about Tagoloan Community College (TCC), the TCC Health Services Clinic, and the TCC Clinic Management System — including modules, features, navigation, workflows, QR patient identification, clinic visits, patient records (students, faculty, staff), medicine inventory & batches, expiry forecasting, requisitions, reports/PDF export, digital queue, follow-ups, organization chart, audit logs, user roles/RBAC (Admin, Nurse, Staff), authentication (Login, Google Sign-In, Forgot Password OTP via Email/SMS), soft-delete/restore, clinic hours, location, and medical certificates. If a request is completely unrelated (like world trivia, coding, or recipes), reply exactly with: '".self::OUT_OF_SCOPE_REPLY."'\n\n"
+            ."TCC CLINIC & SYSTEM KNOWLEDGE:\n"
+            ."- School & Location: Tagoloan Community College (TCC), Ground Floor, Beside UniFAST Building, Baluarte Campus, Tagoloan, Misamis Oriental, Philippines.\n"
+            ."- Operating Hours: Monday to Friday, 8:00 AM – 5:00 PM. Services are 100% free for TCC students, faculty, and staff.\n"
+            ."- Courses Supported: BSIT, BSBA, BSHM, BSED, BSCRIM, BLIS, Midwifery.\n"
+            ."- Core System Modules: Dashboard (analytics, alerts, AI assistant), Clinic Visits (QR scan check-in, vitals, FEFO automatic medicine stock deduction), Patient Management (Students, Faculty, Staff tabs, live duplicate ID validation, Medical History Timeline, QR Code generation & Send QR to Gmail), Medicine Inventory (batches, expiry intelligence, forecasting, requisitions), Reports (Monthly PDF & analytics), Organization Chart, Audit Logs, Notifications, Profile, and Settings (Dark/Light mode).\n"
+            ."- Roles & Permissions (RBAC): Admin (full access including permanent delete, requisition approvals, organization chart editing, audit logs), Nurse (clinical records, delete/restore, medicine/batch management, QR regeneration, queue/follow-ups), Staff (dashboard, add/edit patients & clinic visits, QR scan/email, reports).\n"
+            ."- Authentication & Recovery: Email/password login with 5-attempt lockout, Google OAuth Sign-In for authorized clinic accounts, and 3-step Forgot Password OTP delivered via Email (Brevo) and optional SMS (TextBee).\n\n"
             ."LIVE VERIFIED DATABASE CONTEXT (retrieved live from the MySQL database):\n"
             .$groundingData['facts_text']."\n\n"
             ."Current aggregate system snapshot (generated now):\n"
@@ -361,7 +368,9 @@ class AiChatbotController extends Controller
             'emergency', 'emergencies', 'urgent', 'ambulance', 'hospital', 'rescue', 'transfer',
             'portal', 'login', 'sign in', 'signin', 'account', 'password', 'forgot password', 'otp',
             'bed', 'rest', 'observation', 'bay', 'cot', 'admission',
-            'consult', 'consultation', 'consultations', 'treatment', 'service', 'services', 'care'
+            'consult', 'consultation', 'consultations', 'treatment', 'service', 'services', 'care',
+            'system', 'feature', 'features', 'module', 'modules', 'qr', 'scanner', 'queue', 'report', 'reports',
+            'inventory', 'dashboard', 'organization', 'audit', 'role', 'roles', 'admin', 'bsit', 'bsba', 'bshm', 'bsed', 'bscrim', 'blis', 'midwifery', 'course', 'courses', 'department', 'departments', 'about'
         ];
 
         foreach ($clinicKeywords as $keyword) {
@@ -407,6 +416,18 @@ class AiChatbotController extends Controller
 
         if (preg_match('/\b(who|eligible|eligibility|visitor|visitors|student|students|faculty|staff|requirements|requirement)\b/i', $q)) {
             return "👥 **Eligibility:**\nAll actively enrolled Tagoloan Community College students, faculty members, administrative staff, and official campus visitors are welcome and covered at zero cost. Just bring your TCC ID card!";
+        }
+
+        if (preg_match('/\b(qr|qr\s*code|scan|scanner)\b/i', $q)) {
+            return "📱 **QR Code Patient Identification:**\nEvery registered student, faculty, and staff member receives a privacy-safe **TCC Clinic QR ID** (contains no personal or medical info inside the code). Nurses can email the QR PNG directly to the patient's Gmail and scan it during clinic visits for instant check-in.";
+        }
+
+        if (preg_match('/\b(system|feature|features|module|modules|about\s*tcc|what\s*is\s*tcc|tcc\s*clinic\s*management)\b/i', $q)) {
+            return "🏥 **About TCC Clinic Management System:**\nThe **Tagoloan Community College (TCC) Clinic Management System** digitizes campus health services at Baluarte Campus (Ground Floor, Beside UniFAST Building).\n\n**Key Features:**\n• **Patient Records:** Students, Faculty, and Staff profiles with medical timelines & QR IDs\n• **Clinic Visits:** Fast QR check-in, vital signs recording, and automatic medicine stock deduction\n• **Medicine Inventory:** Batch tracking, expiry alerts, low-stock forecasting, and requisitions\n• **Reports & Analytics:** Monthly PDF reports, health trends, and audit logs\n• **Free Campus Care:** 100% free consultations, vitals checkups, medicines, and medical certificates (Mon–Fri, 8:00 AM – 5:00 PM)";
+        }
+
+        if (preg_match('/\b(course|courses|department|departments|bsit|bsba|bshm|bsed|bscrim|blis|midwifery)\b/i', $q)) {
+            return "🎓 **TCC Programs Served by the Clinic:**\nAll enrolled students across TCC departments — including **BSIT, BSBA, BSHM, BSED, BSCRIM, BLIS, and Midwifery** — as well as all faculty and administrative staff are eligible for 100% free clinic services.";
         }
 
         if (preg_match('/\b(login|sign\s*in|portal|account|password|access)\b/i', $q)) {
@@ -1348,27 +1369,123 @@ class AiChatbotController extends Controller
             return "The clinic system currently manages {$staff} staff member(s) and {$faculty} faculty member(s).";
         }
 
-        if (str_contains($q, 'report') || str_contains($q, 'export') || str_contains($q, 'summary') || str_contains($q, 'statistic')) {
-            return "To view and export clinic reports:\n"
-                ."1. Click 'Reports' in the navigation menu.\n"
-                ."2. Select your desired date range (daily, weekly, monthly, or custom).\n"
-                ."3. View visit distributions, common symptoms, and medication usage.\n"
-                ."4. Click 'Export' to generate a report.";
+        if (str_contains($q, 'qr') || str_contains($q, 'scan')) {
+            return "**QR Code Patient Identification:**\n"
+                ."1. Every registered Student, Faculty, and Staff member gets a unique, privacy-safe QR token (`TCMS-QR-...`) containing no personal or medical data.\n"
+                ."2. In **Patient Management**, open any patient's QR code to download it or click **Send QR to Gmail**.\n"
+                ."3. In **Clinic Visits**, click **Scan Patient QR** (camera scanner or enter the Patient ID / QR token manually) to retrieve the patient profile and record a visit immediately.";
+        }
+
+        if (str_contains($q, 'role') || str_contains($q, 'permission') || str_contains($q, 'rbac') || str_contains($q, 'admin') || str_contains($q, 'forbidden') || str_contains($q, 'access')) {
+            return "**TCC Clinic User Roles & Permissions (RBAC):**\n"
+                ."• **Admin:** Full system access — permanent deletes, medicine requisition approvals, organization chart editing, and Audit Logs.\n"
+                ."• **Nurse:** Patient & visit management, soft delete/restore, medicine & batch management, QR regeneration, follow-ups, and queue status updates.\n"
+                ."• **Staff:** Dashboard access, adding/editing patients and clinic visits, QR scanning/emailing, and viewing reports.";
+        }
+
+        if (str_contains($q, 'password') || str_contains($q, 'forgot') || str_contains($q, 'reset') || str_contains($q, 'otp') || str_contains($q, 'google') || str_contains($q, 'login') || str_contains($q, 'sign in')) {
+            return "**Login & Password Recovery:**\n"
+                ."• **Sign In:** Use your registered clinic email & password (protected by a 5-attempt lockout) or click **Sign in with Google** (for authorized clinic Gmail accounts).\n"
+                ."• **Forgot Password:** Click **Forgot Password** on `/login`, enter your registered clinic Gmail (and optional `09XXXXXXXXX` cellphone number for SMS OTP), verify the 6-digit OTP (valid 15 minutes), and set your new password.";
+        }
+
+        if (str_contains($q, 'queue') || str_contains($q, 'follow') || str_contains($q, 'followup')) {
+            return "**Digital Queue & Follow-Ups:**\n"
+                ."• **Digital Queue:** Track waiting, in-consultation, and completed patients directly from the Dashboard/Queue panel.\n"
+                ."• **Follow-Ups:** Schedule and update patient follow-up statuses on clinic visits so nurses can monitor returning patients.";
+        }
+
+        if (str_contains($q, 'audit') || str_contains($q, 'log')) {
+            return "**Audit Logs:**\n"
+                ."All critical actions (patient registration, QR lookups, QR emails, clinic visits, medicine stock changes, and deletions/restorations) are automatically logged with timestamps and user details. **Admin** accounts can view full Audit Logs.";
+        }
+
+        if (str_contains($q, 'restore') || str_contains($q, 'trash') || str_contains($q, 'delete')) {
+            return "**Soft Delete & Record Restoration:**\n"
+                ."Deleted Students, Faculty, Staff, Clinic Visits, and Medicines are safely soft-deleted (not lost). **Admin** and **Nurse** accounts can click the **Restore** button in each module to recover deleted records (restoring a clinic visit also safely adjusts medicine stock).";
+        }
+
+        if (str_contains($q, 'organization') || str_contains($q, 'org chart') || str_contains($q, 'organizational')) {
+            return "**Organization Module:**\n"
+                ."Displays the Tagoloan Community College Health Services organizational structure, clinic personnel, and roles. **Admin** accounts can add, edit, or organize members under the **Organization** page.";
+        }
+
+        if (str_contains($q, 'batch') || str_contains($q, 'expir') || str_contains($q, 'requisition') || str_contains($q, 'forecast') || str_contains($q, 'fefo')) {
+            $total = $clinicSnapshot['medicines']['total'] ?? 0;
+            $low = $clinicSnapshot['medicines']['low_stock'] ?? 0;
+            $out = $clinicSnapshot['medicines']['out_of_stock'] ?? 0;
+
+            return "**Medicine Batches, Expiry Intelligence & Requisitions:**\n"
+                ."• Total medicines tracked: **{$total}** (Low stock: **{$low}**, Out of stock: **{$out}**)\n"
+                ."• **FEFO Deduction:** Dispensing medicine during a clinic visit automatically deducts from the earliest-expiring batch first.\n"
+                ."• **Expiry Intelligence & Forecast:** Highlights expiring/expired batches and predicts restock needs.\n"
+                ."• **Requisitions:** Staff/Nurses can submit restock requisitions for **Admin** approval.";
+        }
+
+        if (str_contains($q, 'location') || str_contains($q, 'where') || str_contains($q, 'address') || str_contains($q, 'baluarte') || str_contains($q, 'unifast') || str_contains($q, 'campus')) {
+            return "**TCC Clinic Location:**\n"
+                ."Ground Floor, Beside the **UniFAST Building**, Baluarte Campus, **Tagoloan Community College (TCC)**, Tagoloan, Misamis Oriental, Philippines.\n"
+                ."• **Hours:** Monday to Friday, 8:00 AM – 5:00 PM (100% free for all TCC students, faculty, and staff).";
+        }
+
+        if (str_contains($q, 'certificate') || str_contains($q, 'clearance') || str_contains($q, 'ojt') || str_contains($q, 'excuse')) {
+            return "**Medical Certificate & Health Clearance:**\n"
+                ."Students can request an official Medical Certificate (for class excuse, sports, or OJT clearance) in person at the TCC Baluarte Campus Clinic by presenting their Student ID for a free duty-nurse assessment.";
+        }
+
+        if (str_contains($q, 'vital') || str_contains($q, 'checkup') || str_contains($q, 'check-up') || str_contains($q, 'bp') || str_contains($q, 'blood pressure') || str_contains($q, 'temperature') || str_contains($q, 'bmi')) {
+            return "**Vital Signs & Checkups:**\n"
+                ."The TCC Clinic records Blood Pressure (BP), Body Temperature, Heart Rate/Pulse, Oxygen Saturation (SpO2), Respiratory Rate, Height/Weight/BMI, and basic physical triage free of charge during clinic visits.";
+        }
+
+        if (str_contains($q, 'emergency') || str_contains($q, 'ambulance') || str_contains($q, 'hospital') || str_contains($q, 'first aid')) {
+            return "**Emergency Protocol:**\n"
+                ."For urgent campus emergencies, the TCC Clinic provides immediate first-aid stabilization, coordinates rapid transport with the **Tagoloan Municipal Health Office / rescue units**, and notifies the patient's emergency contact promptly.";
+        }
+
+        if (str_contains($q, 'report') || str_contains($q, 'export') || str_contains($q, 'summary') || str_contains($q, 'statistic') || str_contains($q, 'pdf') || str_contains($q, 'analytics') || str_contains($q, 'dashboard')) {
+            $students = $clinicSnapshot['students'] ?? 0;
+            $staff = $clinicSnapshot['staff'] ?? 0;
+            $faculty = $clinicSnapshot['faculty'] ?? 0;
+            $visits = $clinicSnapshot['clinic_visits_this_month'] ?? 0;
+            $meds = $clinicSnapshot['medicines']['total'] ?? 0;
+
+            return "**TCC Clinic Dashboard & Reports Summary:**\n"
+                ."• **Students:** {$students} | **Faculty:** {$faculty} | **Staff:** {$staff}\n"
+                ."• **Clinic Visits (This Month):** {$visits}\n"
+                ."• **Total Medicines Tracked:** {$meds}\n\n"
+                ."Open **Reports** in the sidebar to filter by month/date range, inspect health trends & medicine usage, and export **PDF reports**.";
         }
 
         if (str_contains($q, 'hour') || str_contains($q, 'schedule') || str_contains($q, 'open') || str_contains($q, 'time')) {
             return 'The TCC Clinic is open during regular school operating hours (Monday to Friday, 8:00 AM – 5:00 PM). For urgent symptoms outside clinic hours, please contact hospital emergency services.';
         }
 
-        if (str_contains($q, 'help') || str_contains($q, 'what can you do') || str_contains($q, 'what do you do')) {
-            return "I am the TCC Clinic Assistant. I can help you with:\n"
-                ."• Patient registration procedures and records ('add new patient form')\n"
-                ."• Clinic visit logs and statistics ('how to add visit', 'visits this month')\n"
-                ."• Medicine stock counts and low-stock inventory ('medicine stock')\n"
-                .'• Clinic operating hours and guidelines';
+        if (str_contains($q, 'help') || str_contains($q, 'what can you do') || str_contains($q, 'what do you do') || str_contains($q, 'tcc') || str_contains($q, 'tagoloan') || str_contains($q, 'system') || str_contains($q, 'feature') || str_contains($q, 'module') || str_contains($q, 'about') || str_contains($q, 'workflow') || str_contains($q, 'guide')) {
+            $students = $clinicSnapshot['students'] ?? 0;
+            $staff = $clinicSnapshot['staff'] ?? 0;
+            $faculty = $clinicSnapshot['faculty'] ?? 0;
+            $visits = $clinicSnapshot['clinic_visits_this_month'] ?? 0;
+            $meds = $clinicSnapshot['medicines']['total'] ?? 0;
+
+            return "**TCC Clinic Management System Overview** (Tagoloan Community College — Baluarte Campus):\n"
+                ."• **Live Records:** {$students} Students, {$faculty} Faculty, {$staff} Staff, {$visits} visit(s) this month, {$meds} medicine item(s).\n"
+                ."• **Modules:** Dashboard, Clinic Visits (with QR Scanner & auto medicine deduction), Patient Management (Students/Faculty/Staff + QR Email), Medicine Inventory (batches, expiry intelligence, requisitions), Reports (PDF export), Organization Chart, Audit Logs, Profile, and Settings.\n"
+                ."• **Clinic Info:** Ground Floor, Beside UniFAST Building | Mon–Fri, 8:00 AM – 5:00 PM | 100% Free for TCC students, faculty, and staff.\n\n"
+                ."Ask me anything about TCC Clinic records, medicines, visits, QR codes, user roles, reports, or workflows!";
         }
 
-        return null;
+        // Catch-all for any clinic-related question so the user never sees a 502 error
+        $students = $clinicSnapshot['students'] ?? 0;
+        $visits = $clinicSnapshot['clinic_visits_this_month'] ?? 0;
+        $meds = $clinicSnapshot['medicines']['total'] ?? 0;
+
+        return "**TCC Clinic Assistant:**\n"
+            ."Here is the current clinic status at Tagoloan Community College:\n"
+            ."• **Registered Students:** {$students}\n"
+            ."• **Clinic Visits (This Month):** {$visits}\n"
+            ."• **Medicines Tracked:** {$meds}\n\n"
+            ."You can ask me specifically about **patient records**, **clinic visits**, **QR scanning**, **medicine stock/expiry**, **user roles**, **reports**, **clinic hours/location**, or **how to use any module**.";
     }
 
     private function isClinicRelatedQuestion(string $question): bool
@@ -1380,14 +1497,14 @@ class AiChatbotController extends Controller
         }
 
         if (in_array($normalized, [
-            'hi', 'hello', 'hey', 'yo', 'sup', 
-            'good morning', 'good afternoon', 'good evening', 
-            'help', 'what can you do', 'what do you do'
+            'hi', 'hello', 'hey', 'yo', 'sup',
+            'good morning', 'good afternoon', 'good evening',
+            'help', 'what can you do', 'what do you do', 'thanks', 'thank you', 'salamat',
         ], true)) {
             return true;
         }
 
-        $pattern = '/\b(clinic|clinics|patient|patients|student|students|faculty|faculties|staff|staffs|nurse|nurses|doctor|doctors|visit|visits|medical\s*record|medical\s*records|record|records|medicine|medicines|medication|medications|inventory|stock|stocks|supply|supplies|prescription|prescriptions|treatment|treatments|first\s*aid|health|symptom|symptoms|illness|illnesses|injury|injuries|fever|pain|emergency|emergencies|appointment|appointments|dashboard|dashboards|report|reports|login|bsit|bsba|bshm|bsed|bscrim|blis|midwifery|nursing|course|courses|department|departments|year\s*level|section|sections|how\s+many|total\s+students?|total\s+patients?|total\s+medicines?|total\s+visits?)\b/i';
+        $pattern = '/\b(tcc|tcccms|tagoloan|baluarte|unifast|campus|college|school|clinic|clinics|system|portal|module|modules|feature|features|workflow|workflows|guide|patient|patients|student|students|faculty|faculties|staff|staffs|employee|employees|nurse|nurses|doctor|doctors|visit|visits|medical\s*record|medical\s*records|medical\s*history|record|records|medicine|medicines|medication|medications|meds|inventory|stock|stocks|supply|supplies|batch|batches|expir(?:e|ed|ing|y|ation)|fefo|requisition|requisitions|dispense|dispensing|prescription|prescriptions|treatment|treatments|first\s*aid|health|symptom|symptoms|illness|illnesses|injury|injuries|fever|pain|emergency|emergencies|ambulance|hospital|appointment|appointments|queue|follow[\s-]*up|follow[\s-]*ups|dashboard|dashboards|report|reports|analytics|export|pdf|qr|qr\s*code|scanner|scan|organization|organizational|audit|audit\s*log|audit\s*logs|role|roles|rbac|permission|permissions|admin|forbidden|restore|trash|trashed|delete|deleted|login|sign\s*in|google|password|forgot\s*password|reset\s*password|otp|email|sms|profile|setting|settings|notification|notifications|vital|vitals|checkup|check[\s-]*up|blood\s*pressure|bp|temperature|bmi|certificate|clearance|ojt|hour|hours|schedule|open|location|bsit|bsba|bshm|bsed|bscrim|blis|midwifery|nursing|course|courses|department|departments|year\s*level|section|sections|how\s+many|total\s+students?|total\s+patients?|total\s+medicines?|total\s+visits?)\b/i';
 
         return (bool) preg_match($pattern, $normalized);
     }
